@@ -355,6 +355,38 @@ class AuthService {
     );
   }
 
+  Future<List<dynamic>> walletBankAccounts() async =>
+      (await _request('GET', '/wallet/bank-accounts'))['accounts']
+          as List<dynamic>;
+
+  Future<Map<String, dynamic>> addWalletBankAccount({
+    required String bankName,
+    required String accountNumber,
+    required String accountHolder,
+  }) async =>
+      _request('POST', '/wallet/bank-accounts', data: {
+        'bankName': bankName.trim(),
+        'accountNumber': accountNumber.trim(),
+        'accountHolder': accountHolder.trim(),
+      });
+
+  Future<void> deleteWalletBankAccount(int id) async {
+    await _request('DELETE', '/wallet/bank-accounts/$id');
+  }
+
+  Future<List<dynamic>> walletWithdrawals() async =>
+      (await _request('GET', '/wallet/withdrawals'))['withdrawals']
+          as List<dynamic>;
+
+  Future<Map<String, dynamic>> requestWalletWithdrawal({
+    required int bankAccountId,
+    required double amount,
+  }) async =>
+      _request('POST', '/wallet/withdrawals', data: {
+        'bankAccountId': bankAccountId,
+        'amount': amount.round(),
+      });
+
   Future<List<dynamic>> driverBankAccounts() async =>
       (await _request('GET', '/driver/bank-accounts'))['accounts']
           as List<dynamic>;
@@ -385,6 +417,25 @@ class AuthService {
       _request('POST', '/driver/withdrawals', data: {
         'bankAccountId': bankAccountId,
         'amount': amount.round(),
+      });
+
+  Future<Map<String, dynamic>> adminPricingSettings() async =>
+      (await _request('GET', '/admin/settings/pricing'))['settings']
+          as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> updateAdminPricingSettings({
+    required double commissionPercent,
+    required double includedWeightKg,
+    required double feePerKg,
+    required double volumeDivisor,
+    bool applyToAllServices = true,
+  }) async =>
+      _request('PATCH', '/admin/settings/pricing', data: {
+        'commissionPercent': commissionPercent,
+        'includedWeightKg': includedWeightKg,
+        'feePerKg': feePerKg,
+        'volumeDivisor': volumeDivisor,
+        'applyToAllServices': applyToAllServices,
       });
 
   Future<List<dynamic>> adminWithdrawals() async =>

@@ -77,7 +77,7 @@ function App() {
       vehicles: [['vehicles', '/admin/vehicles']],
       withdrawals: [['withdrawals', '/admin/withdrawals']],
       businesses: [['businesses', '/admin/businesses']],
-      services: [['catalog', '/services/admin']], rules: [['catalog', '/services/admin']],
+      services: [['catalog', '/services/admin'], ['pricingSettings', '/admin/settings/pricing']], rules: [['catalog', '/services/admin']],
     }[currentPage] || [];
     if (!endpoints.length) return;
     setLoading(true); setError('');
@@ -133,7 +133,7 @@ function App() {
         {page === 'vehicles' && <Vehicles inspect={row => setDetail({ kind: page, row })} data={data} search={search} setSearch={setSearch} review={(row, status) => setModal({ type: 'vehicle-review', row, status })} />}
         {page === 'withdrawals' && <Withdrawals data={data} search={search} setSearch={setSearch} review={(row, status) => setModal({ type: 'withdrawal-review', row, status })} />}
         {page === 'businesses' && <Businesses inspect={row => setDetail({ kind: page, row })} data={data} search={search} setSearch={setSearch} update={(row, status) => mutate(`/admin/businesses/${row.id}/status`, 'PATCH', { status }, 'Đã cập nhật trạng thái doanh nghiệp.')} />}
-        {page === 'services' && <Services data={data} open={setModal} />}
+        {page === 'services' && <Services data={data} open={setModal} savePricing={payload => mutate('/admin/settings/pricing', 'PATCH', payload, 'Đã lưu cài đặt chiết khấu & áp dụng khối lượng cho các dịch vụ.')} />}
         {page === 'rules' && <Rules data={data} open={setModal} toggle={(kind, row, isActive) => mutate(`/services/admin/${kind}/${row.id}`, 'PATCH', { isActive }, 'Đã cập nhật trạng thái.')} />}
       </section>
     </main>
@@ -159,7 +159,56 @@ function Drivers({ inspect, data, search, setSearch, review }) { const rows = fi
 function Vehicles({ inspect, data, search, setSearch, review }) { const rows = filter(readArray(data.vehicles, 'vehicles'), search, ['driverName', 'plateNumber', 'vehicleType', 'brand', 'model', 'reviewStatus']); return <><Toolbar search={search} setSearch={setSearch} count={rows.length} noun="phương tiện" /><div className="data-card"><Table rows={rows} columns={[['TÀI XẾ', r => <strong>{r.driverName}</strong>], ['BIỂN SỐ', r => <span className="plate-chip">{r.plateNumber}</span>], ['PHƯƠNG TIỆN', r => `${display(r.vehicleType)} · ${[r.brand, r.model].filter(Boolean).join(' ') || '—'}`], ['TẢI TRỌNG', r => r.maxWeightKg ? `${r.maxWeightKg} kg` : '—'], ['TRẠNG THÁI', r => <Status value={r.reviewStatus} />], ['THAO TÁC', r => r.reviewStatus === 'pending' ? <div className="row-actions"><button className="btn btn-sm btn-success-soft" onClick={() => review(r, 'approved')}>Duyệt</button><button className="btn btn-sm btn-danger-soft" onClick={() => review(r, 'rejected')}>Từ chối</button></div> : <span className="text-muted">Đã xử lý</span>], ['CHI TIẾT', r => <button className="link-button" onClick={() => inspect(r)}>Chi tiết</button>]]} empty="Chưa có phương tiện." /></div></>; }
 function Withdrawals({ data, search, setSearch, review }) { const rows = filter(readArray(data.withdrawals, 'withdrawals'), search, ['driverName', 'driverEmail', 'bankName', 'accountNumber', 'accountHolder', 'status']); return <><Toolbar search={search} setSearch={setSearch} count={rows.length} noun="yêu cầu" /><div className="data-card"><Table rows={rows} columns={[['TÀI XẾ', r => <div className="identity"><div className="table-avatar teal">{(r.driverName || 'T').split(' ').slice(-1)[0][0]}</div><div><strong>{r.driverName}</strong><small>{r.driverEmail}</small></div></div>], ['NGÂN HÀNG', r => <><strong>{r.bankName}</strong><small className="d-block text-muted">{r.accountNumber} · {r.accountHolder}</small></>], ['SỐ TIỀN', r => <strong>{money(r.amount)}</strong>], ['NGÀY GỬI', r => date(r.createdAt)], ['TRẠNG THÁI', r => <Status value={r.status} />], ['GHI CHÚ', r => r.adminNote || '—'], ['THAO TÁC', r => r.status === 'pending' ? <div className="row-actions"><button className="btn btn-sm btn-success-soft" onClick={() => review(r, 'approved')}>Duyệt</button><button className="btn btn-sm btn-danger-soft" onClick={() => review(r, 'rejected')}>Từ chối</button></div> : <span className="text-muted">Đã xử lý</span>]]} empty="Chưa có yêu cầu rút tiền nào." /></div></>; }
 function Businesses({ inspect, data, search, setSearch, update }) { const rows = filter(readArray(data.businesses, 'businesses'), search, ['businessName', 'taxCode', 'ownerName', 'ownerEmail', 'status']); return <><Toolbar search={search} setSearch={setSearch} count={rows.length} noun="doanh nghiệp" /><div className="data-card"><Table rows={rows} columns={[['DOANH NGHIỆP', r => <div><strong>{r.businessName}</strong><small className="d-block">MST: {r.taxCode || '—'}</small></div>], ['ĐẠI DIỆN', r => <div><strong>{r.ownerName}</strong><small className="d-block">{r.ownerEmail}</small></div>], ['ĐIỆN THOẠI', r => r.phone || '—'], ['NGÀY TẠO', r => date(r.createdAt)], ['TRẠNG THÁI', r => <select aria-label="Trạng thái doanh nghiệp" className="form-select form-select-sm status-select" value={r.status} onChange={e => update(r, e.target.value)}>{['pending', 'active', 'disabled'].map(x => <option value={x} key={x}>{display(x)}</option>)}</select>], ['CHI TIẾT', r => <button className="link-button" onClick={() => inspect(r)}>Chi tiết</button>]]} empty="Chưa có doanh nghiệp." /></div></>; }
-function Services({ data, open }) { const rows = readArray(data.catalog, 'services'); return <><div className="info-strip"><i className="bi bi-info-circle-fill" /><span>Giá cước do quản trị viên cấu hình theo khu vực, dịch vụ và khối lượng. Hệ thống không tự thêm mức phí khi chưa được khai báo.</span></div><div className="service-grid">{rows.map(r => <article className="service-card" key={r.id}><div className="service-card-top"><span className={`service-symbol ${r.service_type === 'express' ? 'amber' : r.service_type === 'overnight' ? 'violet' : 'blue'}`}><i className={`bi ${r.service_type === 'express' ? 'bi-lightning-charge-fill' : r.service_type === 'overnight' ? 'bi-moon-stars-fill' : 'bi-box-seam-fill'}`} /></span><Status value={r.is_active ? 'active' : 'disabled'} /></div><div className="service-name">{display(r.service_type)} <span>· {r.city}</span></div><div className="service-price">{money(r.base_fee)}<small>giá cơ bản</small></div><div className="service-details"><span><i className="bi bi-geo-alt" /> Trong {r.max_distance_km} km</span><span><i className="bi bi-speedometer2" /> {r.estimated_hours} giờ dự kiến</span><span><i className="bi bi-box" /> {r.min_weight_kg}–{r.max_weight_kg} kg</span></div><button className="btn btn-outline-primary w-100" onClick={() => open({ type: 'service', row: r })}><i className="bi bi-pencil me-2" />Chỉnh sửa cấu hình</button></article>)}</div>{rows.length === 0 && <Empty title="Chưa có cấu hình giá" detail="Tạo cấu hình đầu tiên để khách hàng có thể xem giá dịch vụ." action={<button className="btn btn-primary" onClick={() => open({ type: 'service' })}><i className="bi bi-plus-lg me-2" />Tạo cấu hình giá</button>} />}</>; }
+function Services({ data, open, savePricing }) {
+  const rows = readArray(data.catalog, 'services');
+  const s = data.pricingSettings?.settings || { commissionPercent: 20, includedWeightKg: 2, feePerKg: 5000, volumeDivisor: 6000 };
+  const [form, setForm] = useState({ commissionPercent: s.commissionPercent, includedWeightKg: s.includedWeightKg, feePerKg: s.feePerKg, volumeDivisor: s.volumeDivisor, applyToAllServices: true });
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setForm(prev => ({ ...prev, commissionPercent: s.commissionPercent, includedWeightKg: s.includedWeightKg, feePerKg: s.feePerKg, volumeDivisor: s.volumeDivisor }));
+  }, [s.commissionPercent, s.includedWeightKg, s.feePerKg, s.volumeDivisor]);
+  async function handleSave(e) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await savePricing({
+        commissionPercent: Number(form.commissionPercent),
+        includedWeightKg: Number(form.includedWeightKg),
+        feePerKg: Number(form.feePerKg),
+        volumeDivisor: Number(form.volumeDivisor),
+        applyToAllServices: Boolean(form.applyToAllServices),
+      });
+    } finally { setSaving(false); }
+  }
+  return <>
+    <div className="data-card mb-3">
+      <div className="card-heading">
+        <div>
+          <h3>Cài đặt chiết khấu & tính khối lượng hàng hóa</h3>
+          <p>Áp dụng chung tỉ lệ chiết khấu tài xế và công thức tính cước khối lượng cho toàn bộ dịch vụ.</p>
+        </div>
+      </div>
+      <form onSubmit={handleSave} className="p-3 pt-0">
+        <div className="form-grid-two">
+          <Field label="Chiết khấu nền tảng (%)" type="number" min="0" step="any" value={form.commissionPercent} onChange={v => setForm(p => ({ ...p, commissionPercent: v }))} required />
+          <Field label="Khối lượng miễn phí mặc định (kg)" type="number" min="0" step="any" value={form.includedWeightKg} onChange={v => setForm(p => ({ ...p, includedWeightKg: v }))} required />
+          <Field label="Phí vượt mỗi kg (₫)" type="number" min="0" step="any" value={form.feePerKg} onChange={v => setForm(p => ({ ...p, feePerKg: v }))} required />
+          <Field label="Hệ số quy đổi thể tích (D×R×C / hệ số)" type="number" min="0" step="any" value={form.volumeDivisor} onChange={v => setForm(p => ({ ...p, volumeDivisor: v }))} required />
+        </div>
+        <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+          <label className="switch-line m-0">
+            <input type="checkbox" checked={Boolean(form.applyToAllServices)} onChange={e => setForm(p => ({ ...p, applyToAllServices: e.target.checked }))} />
+            <span>Đồng bộ cách tính khối lượng vào tất cả bảng giá dịch vụ</span>
+          </label>
+          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Đang lưu...' : 'Lưu & Áp dụng'}</button>
+        </div>
+      </form>
+    </div>
+    <div className="info-strip"><i className="bi bi-info-circle-fill" /><span>Giá cước do quản trị viên cấu hình theo khu vực, dịch vụ và khối lượng. Hệ thống không tự thêm mức phí khi chưa được khai báo.</span></div>
+    <div className="service-grid">{rows.map(r => <article className="service-card" key={r.id}><div className="service-card-top"><span className={`service-symbol ${r.service_type === 'express' ? 'amber' : r.service_type === 'overnight' ? 'violet' : 'blue'}`}><i className={`bi ${r.service_type === 'express' ? 'bi-lightning-charge-fill' : r.service_type === 'overnight' ? 'bi-moon-stars-fill' : 'bi-box-seam-fill'}`} /></span><Status value={r.is_active ? 'active' : 'disabled'} /></div><div className="service-name">{display(r.service_type)} <span>· {r.city}</span></div><div className="service-price">{money(r.base_fee)}<small>giá cơ bản</small></div><div className="service-details"><span><i className="bi bi-geo-alt" /> Trong {r.max_distance_km} km</span><span><i className="bi bi-speedometer2" /> {r.estimated_hours} giờ dự kiến</span><span><i className="bi bi-box" /> Miễn phí {r.included_weight_kg} kg · +{money(r.fee_per_kg)}/kg</span></div><button className="btn btn-outline-primary w-100" onClick={() => open({ type: 'service', row: r })}><i className="bi bi-pencil me-2" />Chỉnh sửa cấu hình</button></article>)}</div>
+    {rows.length === 0 && <Empty title="Chưa có cấu hình giá" detail="Tạo cấu hình đầu tiên để khách hàng có thể xem giá dịch vụ." action={<button className="btn btn-primary" onClick={() => open({ type: 'service' })}><i className="bi bi-plus-lg me-2" />Tạo cấu hình giá</button>} />}
+  </>;
+}
 function Rules({ data, open, toggle }) { const goods = readArray(data.catalog, 'prohibitedGoods'); const discounts = readArray(data.catalog, 'discounts'); return <><div className="info-strip"><i className="bi bi-shield-lock-fill" /><span>Các quy tắc đang hoạt động được backend dùng khi khách hàng yêu cầu báo giá.</span></div><div className="rules-grid"><div className="data-card"><div className="card-heading"><div><h3>Hàng hóa không nhận</h3><p>Từ khóa được kiểm tra trong mô tả kiện hàng.</p></div><button className="btn btn-outline-primary btn-sm" onClick={() => open({ type: 'rule' })}><i className="bi bi-plus-lg me-1" />Thêm</button></div><div className="simple-list">{goods.map(g => <div className="simple-row" key={g.id}><span className="rule-icon red"><i className="bi bi-shield-x" /></span><div className="simple-copy"><strong>{g.name}</strong><small>Từ khóa: {g.keyword}</small></div><Status value={g.is_active ? 'active' : 'disabled'} /><button className="toggle-btn" aria-label="Bật tắt quy tắc" onClick={() => toggle('prohibited-goods', g, !Boolean(g.is_active))}><i className={`bi ${g.is_active ? 'bi-toggle-on on' : 'bi-toggle-off'}`} /></button></div>)}{!goods.length && <Empty title="Chưa có danh mục hàng cấm" detail="Thêm từ khóa thật theo quy định vận chuyển của bạn." />}</div></div><div className="data-card"><div className="card-heading"><div><h3>Mã giảm giá</h3><p>Ưu đãi khả dụng theo cấu hình của hệ thống.</p></div><button className="btn btn-outline-primary btn-sm" onClick={() => open({ type: 'rule' })}><i className="bi bi-plus-lg me-1" />Thêm</button></div><div className="simple-list">{discounts.map(c => <div className="simple-row" key={c.id}><span className="rule-icon green"><i className="bi bi-ticket-perforated" /></span><div className="simple-copy"><strong className="coupon-code">{c.code}</strong><small>{c.discountType === 'percent' ? `${c.discountValue}%` : money(c.discountValue)} · tối thiểu {money(c.minOrderAmount)}</small></div><Status value={c.isActive ? 'active' : 'disabled'} /><button className="toggle-btn" aria-label="Bật tắt mã giảm giá" onClick={() => toggle('discounts', c, !Boolean(c.isActive))}><i className={`bi ${c.isActive ? 'bi-toggle-on on' : 'bi-toggle-off'}`} /></button></div>)}{!discounts.length && <Empty title="Chưa có mã ưu đãi" detail="Thêm ưu đãi do hệ thống phê duyệt." />}</div></div></div></>; }
 function Toolbar({ search, setSearch, count, noun }) { return <div className="toolbar"><div className="search-box"><i className="bi bi-search" /><input placeholder="Tìm kiếm..." value={search} onChange={e => setSearch(e.target.value)} /></div><span className="result-count">{count} {noun}</span></div>; }
 function Table({ rows, columns, empty }) { return <><div className="table-responsive"><table className="table admin-table align-middle mb-0"><thead><tr>{columns.map(([name]) => <th key={name}>{name}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={row.id ?? index}>{columns.map(([name, render]) => <td key={name}>{render(row)}</td>)}</tr>)}</tbody></table></div>{!rows.length && <Empty title={empty} detail="Dữ liệu sẽ hiển thị tại đây khi có bản ghi." />}</>; }

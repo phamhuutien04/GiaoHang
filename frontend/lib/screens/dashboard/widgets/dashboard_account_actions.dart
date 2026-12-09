@@ -132,6 +132,207 @@ class _AccountActionsState extends State<_AccountActions> {
     }
   }
 
+  Future<void> _managePricingSettings() async {
+    setState(() => _busy = true);
+    try {
+      final current = await _auth.adminPricingSettings();
+      if (!mounted) return;
+      final commissionCtrl = TextEditingController(
+        text: '${current['commissionPercent'] ?? 20}',
+      );
+      final includedWeightCtrl = TextEditingController(
+        text: '${current['includedWeightKg'] ?? 2}',
+      );
+      final feePerKgCtrl = TextEditingController(
+        text: '${current['feePerKg'] ?? 5000}',
+      );
+      final divisorCtrl = TextEditingController(
+        text: '${current['volumeDivisor'] ?? 6000}',
+      );
+      var applyAll = true;
+      var saving = false;
+      String? error;
+
+      final savedMessage = await showDialog<String>(
+        context: context,
+        builder: (dialogCtx) => StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            final pct = double.tryParse(commissionCtrl.text) ?? 20;
+            final incKg = double.tryParse(includedWeightCtrl.text) ?? 2;
+            final perKg = double.tryParse(feePerKgCtrl.text) ?? 5000;
+            final div = double.tryParse(divisorCtrl.text) ?? 6000;
+            final sampleKeep = (100000 * (1 - pct.clamp(0, 80) / 100)).round();
+            final sampleExtra = ((5 - incKg).clamp(0, 100) * perKg).round();
+            return AlertDialog(
+              title: Text(
+                'Cài đặt chiết khấu & khối lượng',
+                style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+              ),
+              content: SizedBox(
+                width: 460,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: commissionCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Chiết khấu nền tảng (%)',
+                          helperText: 'VD: 20 nghĩa là tài xế nhận 80% cước phí',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: includedWeightCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Khối lượng miễn phí mặc định (kg)',
+                          helperText: 'Khối lượng đã bao gồm trong giá cơ bản',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: feePerKgCtrl,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Phí vượt mỗi kg (VNĐ)',
+                          helperText: 'Áp dụng cho phần kg vượt mức miễn phí',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: divisorCtrl,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Hệ số quy đổi thể tích (cm³/kg)',
+                          helperText:
+                              'Công thức: (Dài × Rộng × Cao) / hệ số (VD: 6000)',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: applyAll,
+                        onChanged: (v) =>
+                            setDialogState(() => applyAll = v ?? true),
+                        title: const Text(
+                          'Áp dụng cách tính khối lượng cho tất cả bảng giá dịch vụ',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'Xem nhanh: Đơn 100.000đ → tài xế nhận ${sampleKeep}đ · Kiện 5kg phụ phí vượt cân: ${sampleExtra}đ${div > 0 ? ' · Quy đổi thể tích chia ${div.round()}' : ''}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      if (error != null) ...[
+                        const SizedBox(height: 8),
+                        Text(error!,
+                            style: const TextStyle(
+                                color: AppColors.error, fontSize: 12)),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text('Hủy'),
+                ),
+                FilledButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final cVal = double.tryParse(commissionCtrl.text);
+                          final wVal = double.tryParse(includedWeightCtrl.text);
+                          final fVal = double.tryParse(feePerKgCtrl.text);
+                          final dVal = double.tryParse(divisorCtrl.text);
+                          if (cVal == null ||
+                              cVal < 0 ||
+                              cVal > 80 ||
+                              wVal == null ||
+                              wVal < 0 ||
+                              fVal == null ||
+                              fVal < 0 ||
+                              dVal == null ||
+                              dVal < 0) {
+                            setDialogState(() => error =
+                                'Vui lòng nhập số hợp lệ (chiết khấu 0–80%).');
+                            return;
+                          }
+                          setDialogState(() {
+                            saving = true;
+                            error = null;
+                          });
+                          try {
+                            final res = await _auth.updateAdminPricingSettings(
+                              commissionPercent: cVal,
+                              includedWeightKg: wVal,
+                              feePerKg: fVal,
+                              volumeDivisor: dVal,
+                              applyToAllServices: applyAll,
+                            );
+                            if (dialogCtx.mounted) {
+                              Navigator.pop(
+                                dialogCtx,
+                                res['message']?.toString() ?? 'Đã lưu cài đặt.',
+                              );
+                            }
+                          } on AuthException catch (e) {
+                            setDialogState(() {
+                              saving = false;
+                              error = e.message;
+                            });
+                          }
+                        },
+                  child: saving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Lưu & Áp dụng'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      commissionCtrl.dispose();
+      includedWeightCtrl.dispose();
+      feePerKgCtrl.dispose();
+      divisorCtrl.dispose();
+      if (savedMessage != null && mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(savedMessage)));
+      }
+    } on AuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _manageWithdrawals() async {
     setState(() => _busy = true);
     try {
@@ -441,6 +642,7 @@ class _AccountActionsState extends State<_AccountActions> {
         (Icons.fact_check_outlined, 'Hồ sơ tài xế', 'Xem hồ sơ đăng ký, duyệt hoặc ghi lý do từ chối.', _reviewQueue),
         (Icons.directions_car_outlined, 'Phương tiện', 'Kiểm tra thông tin xe và trạng thái xét duyệt.', _manageVehicles),
         (Icons.account_balance_wallet_outlined, 'Yêu cầu rút tiền', 'Kiểm tra và duyệt yêu cầu rút tiền về ngân hàng của tài xế.', _manageWithdrawals),
+        (Icons.tune_rounded, 'Chiết khấu & Khối lượng', 'Cài đặt % chiết khấu tài xế và công thức tính khối lượng áp dụng chung cho các dịch vụ.', _managePricingSettings),
         (Icons.manage_accounts_outlined, 'Tài khoản', 'Kiểm tra tài khoản, khóa hoặc khôi phục quyền truy cập.', _manageAccounts),
       ];
       return LayoutBuilder(builder: (context, constraints) {

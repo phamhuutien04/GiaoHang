@@ -1,4 +1,4 @@
-const express=require('express');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const {requireAdmin}=require('./middleware/authorize');const {ensureWithdrawalTables}=require('./services/withdrawals');const router=express.Router();router.use(requireAuth,requireAdmin);
+const express=require('express');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const {requireAdmin}=require('./middleware/authorize');const {ensureWithdrawalTables}=require('./services/withdrawals');const {getPricingSettings,updatePricingSettings}=require('./services/system-settings');const router=express.Router();router.use(requireAuth,requireAdmin);
 router.use(require('./admin-reports.routes'));
 router.get('/users',async(req,res,next)=>{try{const [users]=await db.execute('SELECT id,full_name AS fullName,email,role,status,created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 500');res.json({users});}catch(e){next(e);}});
 router.get('/users/:id',async(req,res,next)=>{try{const [[user]]=await db.execute('SELECT id,full_name AS fullName,email,role,status,created_at AS createdAt FROM users WHERE id=? LIMIT 1',[req.params.id]);if(!user)return res.status(404).json({message:'Không tìm thấy tài khoản.'});const [addresses]=await db.execute('SELECT id,label,contact_name AS contactName,contact_phone AS contactPhone,address_line AS addressLine,ward,district,city,is_default AS isDefault FROM addresses WHERE user_id=? ORDER BY is_default DESC,id',[req.params.id]);const [history]=await db.execute('SELECT old_status AS oldStatus,new_status AS newStatus,reason,created_at AS createdAt FROM account_status_history WHERE user_id=? ORDER BY created_at DESC LIMIT 20',[req.params.id]);res.json({user,addresses,statusHistory:history});}catch(e){next(e);}});
@@ -101,6 +101,48 @@ router.patch('/withdrawals/:id/review', async (req, res, next) => {
     return next(e);
   } finally {
     if (c) c.release();
+  }
+});
+
+router.get('/settings/pricing', async (_req, res, next) => {
+  try {
+    const settings = await getPricingSettings({ bypassCache: true });
+    return res.json({ settings });
+  } catch (e) {
+    return next(e);
+  }
+});
+
+router.patch('/settings/pricing', async (req, res, next) => {
+  const commissionPercent = Number(req.body?.commissionPercent);
+  const includedWeightKg = Number(req.body?.includedWeightKg);
+  const feePerKg = Number(req.body?.feePerKg);
+  const volumeDivisor = Number(req.body?.volumeDivisor);
+  const applyToAllServices = req.body?.applyToAllServices !== false;
+
+  if (!Number.isFinite(commissionPercent) || commissionPercent < 0 || commissionPercent > 80 ||
+      !Number.isFinite(includedWeightKg) || includedWeightKg < 0 || includedWeightKg > 1000 ||
+      !Number.isFinite(feePerKg) || feePerKg < 0 || feePerKg > 1000000 ||
+      !Number.isFinite(volumeDivisor) || volumeDivisor < 0 || volumeDivisor > 100000) {
+    return res.status(400).json({ message: 'Thông số chiết khấu hoặc cách tính khối lượng không hợp lệ.' });
+  }
+  try {
+    const { settings, updatedServices } = await updatePricingSettings({
+      commissionPercent: Math.round(commissionPercent * 100) / 100,
+      includedWeightKg: Math.round(includedWeightKg * 100) / 100,
+      feePerKg: Math.round(feePerKg),
+      volumeDivisor: Math.round(volumeDivisor),
+      applyToAllServices,
+    });
+    return res.json({
+      settings,
+      updatedServices,
+      message: applyToAllServices
+        ? `Đã lưu cài đặt chiết khấu (${settings.commissionPercent}%) và áp dụng cách tính khối lượng cho ${updatedServices} bảng giá dịch vụ.`
+        : `Đã lưu cài đặt chiết khấu (${settings.commissionPercent}%) và cách tính khối lượng.`,
+    });
+  } catch (e) {
+    return next(e);
   }
 });
 

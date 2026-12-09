@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const db = require('./db');
 const { packageFees } = require('./services/package-fees');
 const { sharedRates, missingRateMessage } = require('./services/shared-rates');
+const { getPricingSettings } = require('./services/system-settings');
 const { requireAuth } = require('./middleware/require-auth');
 const { requireAdmin, authorize } = require('./middleware/authorize');
 const router = express.Router();
@@ -38,8 +39,9 @@ router.post('/estimate', authorize('customer'), async (req, res, next) => {
   try {
     const [service] = await sharedRates(Number(weightKg), serviceType);
     if (!service) return res.status(409).json({ message: missingRateMessage });
+    const pricingSettings = await getPricingSettings();
     const { baseFee, weightFee, serviceSurcharge, bulkySurcharge } =
-      packageFees(service, Number(weightKg), dimensions.map(Number));
+      packageFees(service, Number(weightKg), dimensions.map(Number), pricingSettings);
     const amount = baseFee + weightFee + serviceSurcharge + bulkySurcharge;
     return res.json({ minimum: amount, maximum: amount });
   } catch (error) {
@@ -152,10 +154,11 @@ router.post('/quotes',authorize('customer'),async(req,res,next)=>{
     const matched=banned.find(item=>descriptionFolded.includes(String(item.keyword).toLocaleLowerCase('vi')));
     if(matched)return res.status(422).json({message:`Hàng hóa thuộc danh mục không nhận vận chuyển: ${matched.name}.`});
     if(distanceKm>Number(service.max_distance_km))return res.status(422).json({message:`Tuyến dài ${distanceKm} km, vượt giới hạn ${service.max_distance_km} km của dịch vụ.`});
+    const pricingSettings = await getPricingSettings();
     const {
       chargeableWeight, baseFee: base, weightFee, serviceSurcharge: serviceFee,
       bulkySurcharge: bulky,
-    } = packageFees(service, weight, length === null ? [] : [length, width, height]);
+    } = packageFees(service, weight, length === null ? [] : [length, width, height], pricingSettings);
     const distance=money(Math.max(0,distanceKm-Number(service.included_distance_km))*Number(service.per_km_fee));
     const beforeDiscount=base+distance+weightFee+serviceFee+bulky;
     let discount=0; let appliedDiscount=null;

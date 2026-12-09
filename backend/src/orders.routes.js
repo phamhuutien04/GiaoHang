@@ -7,6 +7,7 @@ const DriverMatchingService = require('./services/driver-matching.service');
 const { packageFees } = require('./services/package-fees');
 const { sharedRates, missingRateMessage } = require('./services/shared-rates');
 const { geocodeAddress } = require('./services/geocode');
+const { getPricingSettings } = require('./services/system-settings');
 const router = express.Router();
 
 /**
@@ -174,7 +175,8 @@ router.post('/', requireAuth, async (req, res, next) => {
           return res.status(400).json({ message: 'Vui lòng tính cước theo quãng đường trước khi tạo đơn.' });
         }
 
-        const fees = packageFees(service, weight, dimensions);
+        const pricingSettings = await getPricingSettings();
+        const fees = packageFees(service, weight, dimensions, pricingSettings);
         quote = {
           service_id: service.id,
           quoted_amount: fees.baseFee + fees.weightFee + fees.serviceSurcharge + fees.bulkySurcharge,
