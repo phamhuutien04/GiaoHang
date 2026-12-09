@@ -1,6 +1,7 @@
 ﻿const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { getMapTile } = require('./services/map-tiles');
+const { searchPlaces } = require('./services/geocode');
 
 const router = express.Router();
 const { requireAuth } = require('./middleware/require-auth');
@@ -17,6 +18,20 @@ async function fetchJson(url) {
   if (!response.ok) throw new Error(`Address provider returned ${response.status}`);
   return response.json();
 }
+
+router.get('/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2) {
+    return res.json([]);
+  }
+  try {
+    const items = await searchPlaces(q, 8);
+    return res.json(items);
+  } catch (error) {
+    console.error('Could not search places:', error.message);
+    return res.status(503).json({ message: 'Không tìm được địa điểm lúc này. Vui lòng thử lại.' });
+  }
+});
 
 router.get('/provinces', async (_req, res) => {
   try {

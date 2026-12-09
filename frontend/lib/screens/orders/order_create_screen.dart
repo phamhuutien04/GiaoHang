@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/auth_service.dart';
 import '../../services/browser_location.dart';
+import '../../services/location_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/delivery_route_map.dart';
@@ -37,7 +38,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   int? _pickupAddressId;
   int? _deliveryAddressId;
   Map<String, dynamic>? quote;
-  ({int minimum, int maximum})? _estimate;
+  ({int minimum, int maximum, int discount})? _estimate;
   bool _isEstimating = false;
   bool isCalculating = false;
   bool isSubmitting = false;
@@ -172,8 +173,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       isExpanded: true,
       dropdownColor: AppColors.surfaceElevated,
       decoration: InputDecoration(
-        labelText:
-            pickup ? 'Chọn địa chỉ lấy đã lưu' : 'Chọn địa chỉ giao đã lưu',
+        labelText: pickup
+            ? (_isRide ? 'Chọn điểm đón đã lưu' : 'Chọn địa chỉ lấy đã lưu')
+            : (_isRide ? 'Chọn điểm đến đã lưu' : 'Chọn địa chỉ giao đã lưu'),
         prefixIcon: const Icon(Icons.bookmark_border),
       ),
       items: [
@@ -213,28 +215,95 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     _addressEdited(pickup: pickup);
   }
 
-  Widget _addressField({required bool pickup}) => TextFormField(
-        controller: pickup ? pickupAddrCtrl : deliveryAddrCtrl,
-        onChanged: (_) => _addressEdited(pickup: pickup),
-        maxLength: 255,
-        minLines: 1,
-        maxLines: 3,
-        decoration: InputDecoration(
-          labelText:
-              pickup
-                  ? (_isRide ? 'Địa chỉ điểm đón' : 'Địa chỉ lấy hàng đầy đủ')
-                  : (_isRide ? 'Địa chỉ điểm đến' : 'Địa chỉ giao hàng đầy đủ'),
-          hintText: 'Số nhà, tên đường, phường/xã, tỉnh/thành',
-          prefixIcon: const Icon(Icons.location_on_outlined),
-          suffixIcon: IconButton(
-            tooltip: 'Chọn tỉnh/thành và phường/xã',
-            onPressed: isSubmitting ? null : () => _pickAddress(pickup: pickup),
-            icon: const Icon(Icons.list_alt_outlined, color: AppColors.accent),
+  Future<void> _searchPlace({required bool pickup}) async {
+    final addrCtrl = pickup ? pickupAddrCtrl : deliveryAddrCtrl;
+    final coordCtrl = pickup ? pickupCoordinates : deliveryCoordinates;
+    final initial = addrCtrl.text.trim();
+    final safeInitial =
+        initial.startsWith('Điểm lấy GPS (') || initial.startsWith('Điểm đón GPS (')
+            ? ''
+            : initial;
+    final place = await showDialog<PlaceSuggestion>(
+      context: context,
+      builder: (_) => PlaceSearchDialog(
+        title: pickup
+            ? (_isRide ? 'Tìm nhanh điểm đón' : 'Tìm nhanh điểm lấy hàng')
+            : (_isRide ? 'Tìm nhanh điểm đến' : 'Tìm nhanh điểm giao hàng'),
+        initialQuery: safeInitial,
+      ),
+    );
+    if (!mounted || place == null) return;
+    setState(() {
+      if (pickup) {
+        _pickupSelectionVersion++;
+        _pickupAddressId = null;
+      } else {
+        _deliveryAddressId = null;
+      }
+      addrCtrl.text = place.fullAddress;
+      coordCtrl.text =
+          '${place.latitude.toStringAsFixed(6)}, ${place.longitude.toStringAsFixed(6)}';
+      quote = null;
+      errorMessage = null;
+    });
+  }
+
+  Widget _addressField({required bool pickup}) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextFormField(
+              controller: pickup ? pickupAddrCtrl : deliveryAddrCtrl,
+              onChanged: (_) => _addressEdited(pickup: pickup),
+              maxLength: 255,
+              minLines: 1,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: pickup
+                    ? (_isRide ? 'Địa chỉ điểm đón' : 'Địa chỉ lấy hàng đầy đủ')
+                    : (_isRide
+                        ? 'Địa chỉ điểm đến'
+                        : 'Địa chỉ giao hàng đầy đủ'),
+                hintText: 'Số nhà, tên đường, phường/xã, tỉnh/thành',
+                prefixIcon: const Icon(Icons.location_on_outlined),
+                suffixIcon: IconButton(
+                  tooltip: 'Chọn tỉnh/thành và phường/xã',
+                  onPressed:
+                      isSubmitting ? null : () => _pickAddress(pickup: pickup),
+                  icon: const Icon(Icons.list_alt_outlined,
+                      color: AppColors.accent),
+                ),
+                helperText: 'Bấm "Tìm" để điền nhanh địa chỉ + tọa độ',
+                helperMaxLines: 2,
+                counterText: '',
+              ),
+            ),
           ),
-          helperText: 'Nhập tay hoặc chọn từ danh sách khu vực',
-          helperMaxLines: 2,
-          counterText: '',
-        ),
+          const SizedBox(width: 8),
+          SizedBox(
+            height: 54,
+            child: FilledButton.icon(
+              onPressed:
+                  isSubmitting ? null : () => _searchPlace(pickup: pickup),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: const Icon(Icons.search_rounded, size: 18),
+              label: Text(
+                'Tìm',
+                style: GoogleFonts.inter(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ),
+        ],
       );
 
   ({double latitude, double longitude})? _coordinates(String text) {
@@ -278,8 +347,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   Future<void> _pickOnMap(
       TextEditingController controller, String label) async {
     if (controller == pickupCoordinates) _pickupSelectionVersion++;
-    final point = await _showPointPicker(label,
-        _coordinates(controller.text) ?? _coordinates(pickupCoordinates.text));
+    final point = await _showPointPicker(label, _coordinates(controller.text));
     if (!mounted || point == null) return;
     setState(() {
       if (controller == pickupCoordinates) _pickupSelectionVersion++;
@@ -292,7 +360,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
   Future<MapCoordinates?> _showPointPicker(
       String label, MapCoordinates? initial) {
-    final center = initial ?? (latitude: 10.98, longitude: 106.70);
+    final center = initial ??
+        _coordinates(pickupCoordinates.text) ??
+        _coordinates(deliveryCoordinates.text) ??
+        (latitude: 10.98, longitude: 106.70);
     return showDialog<MapCoordinates>(
       context: context,
       builder: (_) => OpenStreetPointPicker(
@@ -364,18 +435,19 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     return '${s.replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ';
   }
 
-  (String, String, String, String, String) get _estimateInputs => (
+  (String, String, String, String, String, String) get _estimateInputs => (
         selectedService,
         weightCtrl.text,
         lengthCtrl.text,
         widthCtrl.text,
-        heightCtrl.text
+        heightCtrl.text,
+        discountCtrl.text.trim(),
       );
 
   Future<void> _estimatePrice() async {
     if (_isEstimating || isCalculating || isSubmitting) return;
     final inputs = _estimateInputs;
-    final (serviceType, weightText, length, width, height) = inputs;
+    final (serviceType, weightText, length, width, height, discountCode) = inputs;
     setState(() {
       _isEstimating = true;
       _estimate = null;
@@ -384,17 +456,19 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     try {
       final result = await _auth.estimateDelivery({
         'serviceType': serviceType,
-        'weightKg': double.tryParse(weightText.trim()),
+        'weightKg': _isRide ? 1.0 : double.tryParse(weightText.trim()),
+        if (discountCode.isNotEmpty) 'discountCode': discountCode,
         'dimensions': [
-          double.tryParse(length.trim()) ?? 20,
-          double.tryParse(width.trim()) ?? 15,
-          double.tryParse(height.trim()) ?? 10,
+          _isRide ? 20 : (double.tryParse(length.trim()) ?? 20),
+          _isRide ? 15 : (double.tryParse(width.trim()) ?? 15),
+          _isRide ? 10 : (double.tryParse(height.trim()) ?? 10),
         ],
       });
       if (!mounted || inputs != _estimateInputs) return;
       setState(() => _estimate = (
             minimum: (result['minimum'] as num).round(),
             maximum: (result['maximum'] as num).round(),
+            discount: (result['discount'] as num?)?.round() ?? 0,
           ));
     } on AuthException catch (error) {
       if (mounted && inputs == _estimateInputs) {
@@ -442,12 +516,14 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     final pickupInput = pickupCoordinates.text;
     final deliveryInput = deliveryCoordinates.text;
     final serviceType = selectedService;
+    final discountCode = discountCtrl.text.trim();
     bool currentSelection() =>
         pickupAddress == pickupAddrCtrl.text.trim() &&
         deliveryAddress == deliveryAddrCtrl.text.trim() &&
         pickupInput == pickupCoordinates.text &&
         deliveryInput == deliveryCoordinates.text &&
-        serviceType == selectedService;
+        serviceType == selectedService &&
+        discountCode == discountCtrl.text.trim();
     setState(() {
       isCalculating = true;
       quote = null;
@@ -457,11 +533,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     try {
       final pickupPoint = _coordinates(pickupInput);
       final deliveryPoint = _coordinates(deliveryInput);
-      if (pickupPoint == null || deliveryPoint == null) {
-        setState(() => errorMessage =
-            'Cần tọa độ của cả hai điểm để tính cước theo quãng đường.');
-        return;
-      }
+      if (pickupPoint == null || deliveryPoint == null) return;
       final result = await _auth.quoteDelivery({
         'serviceType': serviceType,
         'pickup': {
@@ -482,8 +554,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           'heightCm':
               _isRide ? 10 : (double.tryParse(heightCtrl.text.trim()) ?? 10),
         },
-        if (discountCtrl.text.trim().isNotEmpty)
-          'discountCode': discountCtrl.text.trim(),
+        if (discountCode.isNotEmpty) 'discountCode': discountCode,
       });
       if (!mounted || !currentSelection()) return;
       setState(() => quote = result);
@@ -496,6 +567,33 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       }
     } finally {
       if (mounted) setState(() => isCalculating = false);
+    }
+  }
+
+  Future<void> _applyDiscountCode() async {
+    final code = discountCtrl.text.trim();
+    if (code.isEmpty) {
+      setState(() => errorMessage = 'Vui lòng nhập mã giảm giá trước khi áp dụng.');
+      return;
+    }
+    if (!_validateRoute()) return;
+    if (_coordinates(pickupCoordinates.text) == null ||
+        _coordinates(deliveryCoordinates.text) == null) {
+      await _estimatePrice();
+      return;
+    }
+    await _calculatePrice();
+    if (!mounted || quote == null) return;
+    final breakdown = quote?['breakdown'] as Map<String, dynamic>?;
+    final discountAmt = (breakdown?['discount'] as num?)?.toDouble() ?? 0;
+    if (discountAmt > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Đã áp dụng mã $code (giảm ${_formatVnd(discountAmt)})',
+          ),
+        ),
+      );
     }
   }
 
@@ -520,6 +618,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           'quoteId': quoteId
         else ...{
           'addressOnly': true,
+          if (discountCtrl.text.trim().isNotEmpty)
+            'discountCode': discountCtrl.text.trim(),
           if (pickupPoint != null)
             'pickup': {
               'latitude': pickupPoint.latitude,
@@ -560,7 +660,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
             content: Text(quoteId == null
                 ? (_isRide
                     ? 'Đã đặt xe thành công! Đang tìm tài xế gần bạn.'
-                    : 'Đã tạo đơn. Cước chưa gồm phí theo quãng đường và mã giảm giá.')
+                    : 'Đã tạo đơn. Cước theo địa chỉ, chưa gồm phí quãng đường.')
                 : (_isRide
                     ? 'Đã đặt xe thành công! Đang kết nối tài xế.'
                     : 'Đã tạo đơn giao hàng thành công!'))),
@@ -764,12 +864,6 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                               ],
                               const SizedBox(height: 10),
                               _addressField(pickup: false),
-                              const SizedBox(height: 10),
-                              _coordinateField(
-                                  deliveryCoordinates,
-                                  _isRide
-                                      ? 'Tọa độ điểm đến'
-                                      : 'Tọa độ điểm giao hàng'),
                             ],
                           ),
                         ),
@@ -796,6 +890,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                   : 'Vui lòng nhập điểm giao hàng ở trên')
                               : deliveryAddrCtrl.text.trim(),
                           status: 'searching_driver',
+                          isRide: _isRide,
                           pickupPinLabel: _isRide ? 'ĐIỂM ĐÓN' : null,
                           deliveryPinLabel: _isRide ? 'ĐIỂM ĐẾN' : null,
                           pickupLatitude:
@@ -938,16 +1033,86 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                 ),
                               ],
                               const SizedBox(height: 12),
-                              TextFormField(
-                                controller: discountCtrl,
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textPrimary, fontSize: 14),
-                                decoration: const InputDecoration(
-                                  labelText: 'Mã giảm giá (nếu có)',
-                                  prefixIcon:
-                                      Icon(Icons.confirmation_num_outlined),
-                                ),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: discountCtrl,
+                                      onChanged: (_) => setState(() {
+                                        quote = null;
+                                          _estimate = null;
+                                        errorMessage = null;
+                                      }),
+                                      style: GoogleFonts.inter(
+                                          color: AppColors.textPrimary,
+                                          fontSize: 14),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Mã giảm giá (nếu có)',
+                                        prefixIcon: Icon(
+                                            Icons.confirmation_num_outlined),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    height: 54,
+                                    child: FilledButton(
+                                      onPressed: isCalculating || isSubmitting
+                                          ? null
+                                          : _applyDiscountCode,
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: AppColors.accent,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 16),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                        ),
+                                      ),
+                                      child: isCalculating
+                                          ? const SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : Text(
+                                              'Áp dụng',
+                                              style: GoogleFonts.inter(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                ],
                               ),
+                              if (breakdown != null &&
+                                  ((breakdown['discount'] as num?) ?? 0) >
+                                      0) ...[
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    const Icon(Icons.check_circle_rounded,
+                                        color: AppColors.success, size: 15),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Đã áp dụng mã ${discountCtrl.text.trim().toUpperCase()} (-${_formatVnd(breakdown['discount'] as num)})',
+                                        style: GoogleFonts.inter(
+                                          color: AppColors.success,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -999,8 +1164,13 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                             bold: true,
                             valueColor: AppColors.accent,
                           ),
-                          const Text(
-                              'Chưa gồm phí theo quãng đường và mã giảm giá.'),
+                          if (estimate.discount > 0)
+                            _PriceRow(
+                              'Giảm giá',
+                              '-${_formatVnd(estimate.discount)}',
+                              valueColor: AppColors.success,
+                            ),
+                          const Text('Cước theo địa chỉ, chưa gồm phí quãng đường.'),
                         ],
                         const SizedBox(height: 16),
 

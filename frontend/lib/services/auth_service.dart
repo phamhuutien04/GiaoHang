@@ -573,6 +573,10 @@ class AuthService {
     await _request('POST', '/services/admin/discounts', data: discount);
   }
 
+  Future<void> updateDiscount(int id, Map<String, dynamic> changes) async {
+    await _request('PATCH', '/services/admin/discounts/$id', data: changes);
+  }
+
   Future<Map<String, dynamic>> orders(
       {int page = 1, int limit = 20, String? status}) async {
     final params = <String, String>{

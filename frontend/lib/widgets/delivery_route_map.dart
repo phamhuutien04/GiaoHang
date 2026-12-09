@@ -42,6 +42,7 @@ class DeliveryRouteCard extends StatefulWidget {
     this.navigationPreview = false,
     this.fillViewport = false,
     this.customerOverview = false,
+    this.isRide = false,
   });
 
   final String pickupTitle;
@@ -71,6 +72,7 @@ class DeliveryRouteCard extends StatefulWidget {
   final bool navigationPreview;
   final bool fillViewport;
   final bool customerOverview;
+  final bool isRide;
 
   @override
   State<DeliveryRouteCard> createState() => _DeliveryRouteCardState();
@@ -267,7 +269,7 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
             // ── Step Progress Bar ─────────────────────────────────────
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
-              child: _RouteStepper(activeStep: step),
+              child: _RouteStepper(activeStep: step, isRide: widget.isRide),
             ),
 
             Divider(
@@ -314,8 +316,12 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
                             ),
                             child: Row(
                               children: [
-                                const Icon(Icons.delivery_dining_rounded,
-                                    color: AppColors.gold, size: 18),
+                                Icon(
+                                    widget.isRide
+                                        ? Icons.two_wheeler_rounded
+                                        : Icons.delivery_dining_rounded,
+                                    color: AppColors.gold,
+                                    size: 18),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
@@ -327,10 +333,14 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
                                       'driver_accepted',
                                       'pickup_in_progress',
                                     }.contains(widget.status)
-                                        ? 'Đang chờ shipper lấy hàng'
+                                        ? (widget.isRide
+                                            ? 'Đang chờ tài xế đón bạn'
+                                            : 'Đang chờ shipper lấy hàng')
                                         : widget.driverName != null
                                             ? 'Tài xế: ${widget.driverName}${widget.driverPlate != null ? ' • ${widget.driverPlate}' : ''}'
-                                            : 'Theo dõi trạng thái giao hàng ở trên',
+                                            : (widget.isRide
+                                                ? 'Theo dõi trạng thái chuyến xe ở trên'
+                                                : 'Theo dõi trạng thái giao hàng ở trên'),
                                     style: GoogleFonts.inter(
                                       color: AppColors.textPrimary,
                                       fontSize: 12,
@@ -860,7 +870,6 @@ class OpenStreetPointPicker extends StatefulWidget {
 
 class _OpenStreetPointPickerState extends State<OpenStreetPointPicker> {
   late MapCoordinates _center = widget.center;
-  late MapCoordinates? _point = widget.initialPoint;
   late int _zoom = widget.initialPoint == null ? 13 : 16;
 
   MapCoordinates _fromWorld(Offset offset) {
@@ -886,7 +895,7 @@ class _OpenStreetPointPickerState extends State<OpenStreetPointPicker> {
             final origin = center - half;
             final end = center + half;
             final tileCount = 1 << _zoom;
-            final point = _point;
+            final point = widget.initialPoint;
             final marker = point == null
                 ? null
                 : _world(_GeoPoint(point.latitude, point.longitude), _zoom) -
@@ -903,9 +912,10 @@ class _OpenStreetPointPickerState extends State<OpenStreetPointPicker> {
                           _zoom);
                       _center = _fromWorld(current - event.delta);
                     }),
-                    onTapUp: (event) => setState(() {
-                      _point = _fromWorld(origin + event.localPosition);
-                    }),
+                    onTapUp: (event) => Navigator.pop(
+                      context,
+                      _fromWorld(origin + event.localPosition),
+                    ),
                     child: Stack(
                       clipBehavior: Clip.hardEdge,
                       children: [
@@ -965,11 +975,6 @@ class _OpenStreetPointPickerState extends State<OpenStreetPointPicker> {
           TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Hủy')),
-          FilledButton(
-            onPressed:
-                _point == null ? null : () => Navigator.pop(context, _point),
-            child: const Text('Dùng điểm đã ghim'),
-          ),
         ],
       );
 }
@@ -1814,12 +1819,15 @@ class _EndpointRow extends StatelessWidget {
 }
 
 class _RouteStepper extends StatelessWidget {
-  const _RouteStepper({required this.activeStep});
+  const _RouteStepper({required this.activeStep, this.isRide = false});
   final int activeStep;
+  final bool isRide;
 
   @override
   Widget build(BuildContext context) {
-    const labels = ['Tạo đơn', 'Nhận đơn', 'Lấy hàng', 'Đang giao', 'Hoàn tất'];
+    final labels = isRide
+        ? const ['Đặt xe', 'Nhận chuyến', 'Đón khách', 'Đang đi', 'Hoàn tất']
+        : const ['Tạo đơn', 'Nhận đơn', 'Lấy hàng', 'Đang giao', 'Hoàn tất'];
     return Row(
       children: List.generate(labels.length, (i) {
         final done = i <= activeStep;

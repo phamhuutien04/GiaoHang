@@ -6,6 +6,7 @@ const OrderService = require('./services/order.service');
 const DriverMatchingService = require('./services/driver-matching.service');
 const { packageFees } = require('./services/package-fees');
 const { sharedRates, missingRateMessage } = require('./services/shared-rates');
+const { deliveryDiscount } = require('./services/delivery-discount');
 const { geocodeAddress } = require('./services/geocode');
 const { getPricingSettings } = require('./services/system-settings');
 const router = express.Router();
@@ -177,9 +178,12 @@ router.post('/', requireAuth, async (req, res, next) => {
 
         const pricingSettings = await getPricingSettings();
         const fees = packageFees(service, weight, dimensions, pricingSettings);
+        const amount = fees.baseFee + fees.weightFee + fees.serviceSurcharge + fees.bulkySurcharge;
+        const voucher = await deliveryDiscount(req.body.discountCode, amount);
+        if (voucher.error) return res.status(422).json({ message: voucher.error });
         quote = {
           service_id: service.id,
-          quoted_amount: fees.baseFee + fees.weightFee + fees.serviceSurcharge + fees.bulkySurcharge,
+          quoted_amount: amount - voucher.discount,
           pickup_latitude: pickupPoint?.latitude ?? null, pickup_longitude: pickupPoint?.longitude ?? null,
           delivery_latitude: deliveryPoint?.latitude ?? null, delivery_longitude: deliveryPoint?.longitude ?? null,
           package_data: { description, weightKg: weight },

@@ -665,6 +665,15 @@ class _AccountActionsState extends State<_AccountActions> {
         (Icons.directions_car_outlined, 'Phương tiện', 'Kiểm tra thông tin xe và trạng thái xét duyệt.', _manageVehicles),
         (Icons.account_balance_wallet_outlined, 'Yêu cầu rút tiền', 'Kiểm tra và duyệt yêu cầu rút tiền về ngân hàng của tài xế.', _manageWithdrawals),
         (Icons.tune_rounded, 'Chiết khấu & Khối lượng', 'Cài đặt % chiết khấu tài xế và công thức tính khối lượng áp dụng chung cho các dịch vụ.', _managePricingSettings),
+        (
+          Icons.confirmation_number_outlined,
+          'Voucher giảm giá',
+          'Tạo mã, chỉnh phần trăm giảm và bật hoặc tắt voucher cho khách hàng.',
+          () => showDialog<void>(
+                context: context,
+                builder: (_) => const AdminVouchersDialog(),
+              ),
+        ),
         (Icons.manage_accounts_outlined, 'Tài khoản', 'Kiểm tra tài khoản, khóa hoặc khôi phục quyền truy cập.', _manageAccounts),
       ];
       return LayoutBuilder(builder: (context, constraints) {

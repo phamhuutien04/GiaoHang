@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const db = require('./db');
+const { deliveryDiscount } = require('./services/delivery-discount');
 const { packageFees } = require('./services/package-fees');
 const { sharedRates, missingRateMessage } = require('./services/shared-rates');
 const { getPricingSettings } = require('./services/system-settings');
@@ -30,7 +31,7 @@ const haversineKm = (lat1,lon1,lat2,lon2) => {
 router.use(requireAuth);
 
 router.post('/estimate', authorize('customer'), async (req, res, next) => {
-  const { serviceType, weightKg, dimensions = [] } = req.body || {};
+  const { serviceType, weightKg, dimensions = [], discountCode } = req.body || {};
   if (!serviceTypes.has(serviceType) || !positive(weightKg) || Number(weightKg) > 2000 ||
       !Array.isArray(dimensions) || ![0, 3].includes(dimensions.length) ||
       dimensions.some(side => !positive(side) || Number(side) > 2000)) {
@@ -43,7 +44,10 @@ router.post('/estimate', authorize('customer'), async (req, res, next) => {
     const { baseFee, weightFee, serviceSurcharge, bulkySurcharge } =
       packageFees(service, Number(weightKg), dimensions.map(Number), pricingSettings);
     const amount = baseFee + weightFee + serviceSurcharge + bulkySurcharge;
-    return res.json({ minimum: amount, maximum: amount });
+    const voucher = await deliveryDiscount(discountCode, amount);
+    if (voucher.error) return res.status(422).json({ message: voucher.error });
+    const total = amount - voucher.discount;
+    return res.json({ minimum: total, maximum: total, discount: voucher.discount });
   } catch (error) {
     return next(error);
   }
@@ -161,16 +165,9 @@ router.post('/quotes',authorize('customer'),async(req,res,next)=>{
     } = packageFees(service, weight, length === null ? [] : [length, width, height], pricingSettings);
     const distance=money(Math.max(0,distanceKm-Number(service.included_distance_km))*Number(service.per_km_fee));
     const beforeDiscount=base+distance+weightFee+serviceFee+bulky;
-    let discount=0; let appliedDiscount=null;
-    if(discountCode!==undefined&&discountCode!==null&&String(discountCode).trim()){
-      const code=String(discountCode).trim().toUpperCase();
-      const [[coupon]]=await db.execute("SELECT code,discount_type,discount_value,max_discount,min_order_amount FROM discount_codes WHERE code=? AND is_active=1 AND (starts_at IS NULL OR starts_at<=NOW()) AND (expires_at IS NULL OR expires_at>NOW()) LIMIT 1",[code]);
-      if(!coupon)return res.status(422).json({message:'Mã giảm giá không hợp lệ hoặc đã hết hạn.'});
-      if(beforeDiscount<Number(coupon.min_order_amount))return res.status(422).json({message:'Đơn hàng chưa đạt mức tối thiểu để sử dụng mã giảm giá.'});
-      discount=coupon.discount_type==='percent'?money(beforeDiscount*Number(coupon.discount_value)/100):money(coupon.discount_value);
-      if(coupon.max_discount!==null)discount=Math.min(discount,money(coupon.max_discount));
-      discount=Math.min(beforeDiscount,discount);appliedDiscount=coupon.code;
-    }
+    const voucher = await deliveryDiscount(discountCode, beforeDiscount);
+    if (voucher.error) return res.status(422).json({ message: voucher.error });
+    const { discount, code: appliedDiscount } = voucher;
     const total=Math.max(0,beforeDiscount-discount);
     const breakdown={baseFee:base,distanceFee:distance,weightFee,serviceSurcharge:serviceFee,bulkySurcharge:bulky,discount,total};
     const quoteCode=crypto.randomUUID();
@@ -192,6 +189,40 @@ router.post('/admin/services',requireAdmin,async(req,res,next)=>{if(!validateSer
 router.patch('/admin/services/:id',requireAdmin,async(req,res,next)=>{if(!validateService(req.body))return res.status(400).json({message:'Cấu hình dịch vụ hoặc mức phí không hợp lệ.'});try{const vals=serviceValues(req.body);const sets=serviceColumns.map(c=>`${c}=?`).join(',');const [r]=await db.execute(`UPDATE service_pricing SET ${sets},price_version=price_version+1 WHERE id=?`,[...vals,req.params.id]);if(!r.affectedRows)return res.status(404).json({message:'Không tìm thấy dịch vụ.'});res.json({message:'Đã cập nhật giá và phiên bản dịch vụ.'});}catch(e){if(e.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Cấu hình dịch vụ này đã tồn tại.'});next(e);}});
 router.post('/admin/prohibited-goods',requireAdmin,async(req,res,next)=>{const name=typeof req.body.name==='string'?req.body.name.trim():'';const keyword=typeof req.body.keyword==='string'?req.body.keyword.trim().toLocaleLowerCase('vi'):'';if(!name||name.length>120||!keyword||keyword.length>100)return res.status(400).json({message:'Tên hoặc từ khóa hàng cấm không hợp lệ.'});try{const [r]=await db.execute('INSERT INTO prohibited_goods(name,keyword,is_active) VALUES(?,?,1)',[name,keyword]);res.status(201).json({id:r.insertId});}catch(e){if(e.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Từ khóa này đã có trong danh sách.'});next(e);}});
 router.patch('/admin/prohibited-goods/:id',requireAdmin,async(req,res,next)=>{const active=req.body.isActive;if(typeof active!=='boolean')return res.status(400).json({message:'Trạng thái không hợp lệ.'});try{const [r]=await db.execute('UPDATE prohibited_goods SET is_active=? WHERE id=?',[active?1:0,req.params.id]);if(!r.affectedRows)return res.status(404).json({message:'Không tìm thấy quy tắc hàng cấm.'});res.json({message:'Đã cập nhật quy tắc.'});}catch(e){next(e);}});
-router.post('/admin/discounts',requireAdmin,async(req,res,next)=>{const code=typeof req.body.code==='string'?req.body.code.trim().toUpperCase():'';const type=req.body.discountType;const value=Number(req.body.discountValue);const min=Number(req.body.minOrderAmount||0);const cap=req.body.maxDiscount==null?null:Number(req.body.maxDiscount);if(!code||code.length>40||!['fixed','percent'].includes(type)||!finite(value)||value<=0||(type==='percent'&&value>100)||!finite(min)||min<0||(cap!==null&&(!finite(cap)||cap<=0)))return res.status(400).json({message:'Cấu hình mã giảm giá không hợp lệ.'});try{const [r]=await db.execute("INSERT INTO discount_codes(code,discount_type,discount_value,max_discount,min_order_amount,starts_at,expires_at,is_active) VALUES(?,?,?,?,?,?,?,1)",[code,type,value,cap,min,req.body.startsAt||null,req.body.expiresAt||null]);res.status(201).json({id:r.insertId});}catch(e){if(e.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Mã giảm giá đã tồn tại.'});next(e);}});
-router.patch('/admin/discounts/:id',requireAdmin,async(req,res,next)=>{if(typeof req.body.isActive!=='boolean')return res.status(400).json({message:'Trạng thái không hợp lệ.'});try{const [r]=await db.execute('UPDATE discount_codes SET is_active=? WHERE id=?',[req.body.isActive?1:0,req.params.id]);if(!r.affectedRows)return res.status(404).json({message:'Không tìm thấy mã giảm giá.'});res.json({message:'Đã cập nhật mã giảm giá.'});}catch(e){next(e);}});
+router.post('/admin/discounts',requireAdmin,async(req,res,next)=>{const code=typeof req.body.code==='string'?req.body.code.trim().toUpperCase():'';const type=req.body.discountType;const value=Number(req.body.discountValue);const min=Number(req.body.minOrderAmount||0);const cap=req.body.maxDiscount==null?null:Number(req.body.maxDiscount);if(!code||code.length>40||!['fixed','percent'].includes(type)||!finite(value)||value<=0||(type==='percent'&&!validVoucherPercent(value))||!finite(min)||min<0||(cap!==null&&(!finite(cap)||cap<=0)))return res.status(400).json({message:'Cấu hình mã giảm giá không hợp lệ.'});try{const [r]=await db.execute("INSERT INTO discount_codes(code,discount_type,discount_value,max_discount,min_order_amount,starts_at,expires_at,is_active) VALUES(?,?,?,?,?,?,?,1)",[code,type,value,cap,min,req.body.startsAt||null,req.body.expiresAt||null]);res.status(201).json({id:r.insertId});}catch(e){if(e.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Mã giảm giá đã tồn tại.'});next(e);}});
+function validVoucherPercent(value) {
+  return Number.isFinite(value) && value >= 0.01 && value <= 100 &&
+    Number(value.toFixed(2)) === value;
+}
+
+router.patch('/admin/discounts/:id', requireAdmin, async (req, res, next) => {
+  const { isActive, discountValue } = req.body ?? {};
+  if ((isActive === undefined && discountValue === undefined) ||
+      (isActive !== undefined && typeof isActive !== 'boolean') ||
+      (discountValue !== undefined && !validVoucherPercent(discountValue))) {
+    return res.status(400).json({ message: 'Tỷ lệ giảm phải từ 0,01 đến 100%, tối đa hai chữ số thập phân.' });
+  }
+  const fields = [];
+  const values = [];
+  if (isActive !== undefined) {
+    fields.push('is_active=?');
+    values.push(isActive ? 1 : 0);
+  }
+  if (discountValue !== undefined) {
+    fields.push('discount_value=?');
+    values.push(discountValue);
+  }
+  const percentOnly = discountValue === undefined ? '' : " AND discount_type='percent'";
+  try {
+    const [result] = await db.execute(
+      `UPDATE discount_codes SET ${fields.join(',')} WHERE id=?${percentOnly}`,
+      [...values, req.params.id],
+    );
+    if (!result.affectedRows) return res.status(404).json({ message: 'Không tìm thấy voucher phù hợp.' });
+    return res.json({ message: 'Đã cập nhật voucher.' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 module.exports=router;

@@ -975,6 +975,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                       showMap: current.pickupLatitude != null ||
                                           current.deliveryLatitude != null,
                                       customerOverview: true,
+                                      isRide: current.isRide,
                                     ),
                                     if (const {
                                       'driver_accepted',

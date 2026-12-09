@@ -69,4 +69,59 @@ async function geocodeAddress(address) {
   return null;
 }
 
-module.exports = { geocodeAddress };
+async function searchPlaces(query, limit = 8) {
+  const clean = String(query || '').trim();
+  if (clean.length < 2) return [];
+  const url = new URL(process.env.GEOCODER_URL || 'https://photon.komoot.io/api/');
+  url.searchParams.set('q', clean);
+  url.searchParams.set('limit', String(Math.min(Math.max(limit * 2, 10), 20)));
+  const response = await fetch(url, {
+    headers: {
+      Accept: 'application/json',
+      'User-Agent': 'ShipMatch-GiaoHang/1.0',
+    },
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!response.ok) return [];
+  const data = await response.json();
+  const seen = new Set();
+  const results = [];
+  for (const feature of data.features ?? []) {
+    const props = feature.properties ?? {};
+    const [longitude, latitude] = feature.geometry?.coordinates ?? [];
+    if (String(props.countrycode || '').toUpperCase() !== 'VN') continue;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+    const streetPart = [props.housenumber, props.street].filter(Boolean).join(' ').trim();
+    const parts = [
+      props.name,
+      streetPart && streetPart !== props.name ? streetPart : null,
+      props.district || props.locality,
+      props.city || props.county,
+      props.state,
+    ].filter(Boolean);
+    const dedupParts = [];
+    for (const part of parts) {
+      const text = String(part).trim();
+      if (!text) continue;
+      if (!dedupParts.some(p => p.toLowerCase() === text.toLowerCase())) {
+        dedupParts.push(text);
+      }
+    }
+    const fullAddress = dedupParts.join(', ');
+    if (!fullAddress) continue;
+    const dedupKey = `${fullAddress.toLowerCase()}|${latitude.toFixed(4)}|${longitude.toFixed(4)}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    results.push({
+      label: dedupParts[0] || fullAddress,
+      subtitle: dedupParts.slice(1).join(', '),
+      fullAddress,
+      latitude,
+      longitude,
+    });
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
+module.exports = { geocodeAddress, searchPlaces };
