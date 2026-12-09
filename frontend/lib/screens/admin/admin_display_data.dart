@@ -37,7 +37,7 @@ const _descriptions = {
   'management': 'Xét duyệt hồ sơ tài xế, phương tiện và xử lý tài khoản.',
   'support': 'Nhận và phản hồi tin nhắn hỗ trợ từ Khách hàng, Người bán và Shipper.',
   'reviews': 'Tra cứu điểm và nhận xét sau giao hàng.',
-  'payments': 'Kiểm tra các khoản thanh toán theo đơn hàng.',
+  'payments': 'Duyệt yêu cầu rút tiền bằng mã QR và xác nhận trạng thái đã thanh toán.',
   'wallets': 'Tra cứu số dư và trạng thái ví của người dùng.',
   'transactions': 'Đối chiếu các giao dịch làm thay đổi số dư ví.',
   'vnpay': 'Tra cứu giao dịch qua cổng thanh toán VNPay.',

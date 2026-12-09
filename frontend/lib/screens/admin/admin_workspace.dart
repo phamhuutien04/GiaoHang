@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/support_chat.dart';
 import 'admin_authenticator_settings.dart';
+import 'admin_withdrawals_view.dart';
 
 part 'admin_display_data.dart';
 part 'widgets/admin_components.dart';
@@ -83,7 +84,7 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
       _query = '';
       _status = '';
       _page = 1;
-      if (section != 'management' && section != 'security' && section != 'support') _future = _fetch();
+      if (section != 'management' && section != 'security' && section != 'support' && section != 'payments') _future = _fetch();
     });
   }
 
@@ -245,6 +246,8 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
                             const AdminAuthenticatorSettings()
                           else if (_section == 'support')
                             const AdminSupportInboxView()
+                          else if (_section == 'payments')
+                            const AdminWithdrawalsView()
                           else if (_section == 'management')
                             widget.management
                           else

@@ -641,9 +641,10 @@ router.post('/bank-accounts', requireAuth, async (req, res, next) => {
     ? req.body.accountHolder.trim().toUpperCase()
     : '';
   if (bankName.length < 2 || bankName.length > 100 ||
-      !/^[0-9A-Za-z-]{6,30}$/.test(accountNumber) ||
-      accountHolder.length < 2 || accountHolder.length > 120) {
-    return res.status(400).json({ message: 'Vui lòng nhập đầy đủ tên ngân hàng, số tài khoản (6-30 ký tự) và tên chủ tài khoản.' });
+      !/^[0-9]{6,25}$/.test(accountNumber) ||
+      accountHolder.length < 2 || accountHolder.length > 120 ||
+      /^[0-9]+$/.test(accountHolder)) {
+    return res.status(400).json({ message: 'Số tài khoản chỉ gồm chữ số (6–25 số) và tên chủ tài khoản phải là chữ.' });
   }
   try {
     await ensureWithdrawalTables();

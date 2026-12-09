@@ -384,6 +384,189 @@ class _AccountActionsState extends State<_AccountActions> {
     }
   }
 
+  String _vietQrBankCode(String bankName) {
+    final n = bankName.toLowerCase();
+    const map = <(String, String)>[
+      ('vietcombank', 'VCB'),
+      ('vcb', 'VCB'),
+      ('techcombank', 'TCB'),
+      ('tcb', 'TCB'),
+      ('mb', 'MB'),
+      ('quân đội', 'MB'),
+      ('bidv', 'BIDV'),
+      ('vietin', 'ICB'),
+      ('icb', 'ICB'),
+      ('agribank', 'VBA'),
+      ('vba', 'VBA'),
+      ('acb', 'ACB'),
+      ('vpbank', 'VPB'),
+      ('vpb', 'VPB'),
+      ('tpbank', 'TPB'),
+      ('tpb', 'TPB'),
+      ('sacombank', 'STB'),
+      ('stb', 'STB'),
+      ('vib', 'VIB'),
+      ('hdbank', 'HDB'),
+      ('ocb', 'OCB'),
+      ('msb', 'MSB'),
+      ('shb', 'SHB'),
+      ('eximbank', 'EIB'),
+      ('seabank', 'SEAB'),
+      ('lpbank', 'LPB'),
+      ('lienviet', 'LPB'),
+      ('nam a', 'NAB'),
+      ('abbank', 'ABB'),
+      ('bac a', 'BAB'),
+      ('cake', 'CAKE'),
+      ('timo', 'TIMO'),
+    ];
+    for (final (k, code) in map) {
+      if (n.contains(k)) return code;
+    }
+    return Uri.encodeComponent(bankName.replaceAll(RegExp(r'\s+'), ''));
+  }
+
+  Future<bool> _showAdminWithdrawalQrDialog(
+    Map<String, dynamic> row,
+    String Function(double) fmt,
+  ) async {
+    final id = (row['id'] as num).toInt();
+    final bankName = (row['bankName'] ?? '').toString().trim();
+    final accountNumber = (row['accountNumber'] ?? '').toString().trim();
+    final accountHolder = (row['accountHolder'] ?? '').toString().trim();
+    final amount = (row['amount'] as num?)?.toDouble() ?? 0.0;
+    final addInfo = 'TT rut tien #$id';
+    final qrUrl =
+        'https://img.vietqr.io/image/${_vietQrBankCode(bankName)}-${Uri.encodeComponent(accountNumber)}-compact2.png'
+        '?amount=${amount.round()}'
+        '&addInfo=${Uri.encodeComponent(addInfo)}'
+        '&accountName=${Uri.encodeComponent(accountHolder)}';
+    final noteCtrl = TextEditingController();
+    var saving = false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text(
+            'Thanh toán QR · Yêu cầu #$id',
+            style: GoogleFonts.inter(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: AppColors.accent.withValues(alpha: .35),
+                      ),
+                    ),
+                    child: Center(
+                      child: Image.network(
+                        qrUrl,
+                        width: 240,
+                        height: 280,
+                        fit: BoxFit.contain,
+                        webHtmlElementStrategy:
+                            WebHtmlElementStrategy.prefer,
+                        errorBuilder: (_, __, ___) => const Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Text(
+                            'Không tải được ảnh mã QR. Vui lòng chuyển khoản theo thông tin bên dưới.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Ngân hàng: $bankName',
+                            style: GoogleFonts.inter(fontSize: 12.5)),
+                        Text('STK: $accountNumber · $accountHolder',
+                            style: GoogleFonts.inter(
+                                fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        Text('Số tiền: ${fmt(amount)}',
+                            style: GoogleFonts.inter(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.accent)),
+                        Text('Nội dung CK: $addInfo',
+                            style: GoogleFonts.inter(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Mã giao dịch / Ghi chú (không bắt buộc)',
+                      isDense: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx, false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDlgState(() => saving = true);
+                      try {
+                        final note = noteCtrl.text.trim().isEmpty
+                            ? 'Admin đã chuyển khoản'
+                            : noteCtrl.text.trim();
+                        await _auth.reviewAdminWithdrawal(id, 'approved', note);
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } on AuthException catch (e) {
+                        setDlgState(() => saving = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(e.message)));
+                        }
+                      }
+                    },
+              icon: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.check_circle_rounded, size: 18),
+              label: Text(
+                  saving ? 'Đang lưu...' : 'Xác nhận đã thanh toán'),
+            ),
+          ],
+        ),
+      ),
+    );
+    noteCtrl.dispose();
+    return confirmed == true;
+  }
+
   Future<void> _manageWithdrawals() async {
     setState(() => _busy = true);
     try {
@@ -396,7 +579,7 @@ class _AccountActionsState extends State<_AccountActions> {
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: Text('Yêu cầu rút tiền tài xế',
+          title: Text('Yêu cầu rút tiền',
               style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
           content: SizedBox(
             width: 560,
@@ -410,9 +593,9 @@ class _AccountActionsState extends State<_AccountActions> {
                       final amount =
                           (row['amount'] as num?)?.toDouble() ?? 0.0;
                       final statusText = switch (status) {
-                        'approved' => 'Đã duyệt',
+                        'approved' => 'Đã thanh toán',
                         'rejected' => 'Từ chối',
-                        _ => 'Chờ duyệt',
+                        _ => 'Chờ thanh toán',
                       };
                       return Container(
                         margin: const EdgeInsets.only(bottom: 8),
@@ -424,7 +607,7 @@ class _AccountActionsState extends State<_AccountActions> {
                         ),
                         child: ListTile(
                           title: Text(
-                            '${row['driverName'] ?? 'Tài xế'} · ${fmt(amount)}',
+                            '${row['driverName'] ?? 'Người dùng'} · ${fmt(amount)}',
                             style:
                                 GoogleFonts.inter(fontWeight: FontWeight.w700),
                           ),
@@ -435,36 +618,26 @@ class _AccountActionsState extends State<_AccountActions> {
                           isThreeLine: true,
                           trailing: status == 'pending'
                               ? Wrap(spacing: 4, children: [
-                                  IconButton(
-                                    tooltip: 'Duyệt rút tiền',
-                                    icon: Icon(Icons.check_circle,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary),
+                                  FilledButton.tonalIcon(
                                     onPressed: () async {
-                                      try {
-                                        await _auth.reviewAdminWithdrawal(
-                                          (row['id'] as num).toInt(),
-                                          'approved',
-                                          'Đã duyệt chuyển khoản',
-                                        );
-                                        if (dialogContext.mounted) {
-                                          Navigator.pop(dialogContext);
-                                        }
-                                        if (mounted) {
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(const SnackBar(
-                                                  content: Text(
-                                                      'Đã duyệt yêu cầu rút tiền.')));
-                                        }
-                                      } on AuthException catch (e) {
-                                        if (mounted) {
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(SnackBar(
-                                                  content: Text(e.message)));
-                                        }
+                                      final paid =
+                                          await _showAdminWithdrawalQrDialog(
+                                              row, fmt);
+                                      if (!paid) return;
+                                      if (dialogContext.mounted) {
+                                        Navigator.pop(dialogContext);
+                                      }
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(const SnackBar(
+                                                content: Text(
+                                                    'Đã xác nhận thanh toán yêu cầu rút tiền.')));
                                       }
                                     },
+                                    icon: const Icon(Icons.qr_code_2_rounded,
+                                        size: 18),
+                                    label: const Text('QR & Duyệt',
+                                        style: TextStyle(fontSize: 12)),
                                   ),
                                   IconButton(
                                     tooltip: 'Từ chối',
@@ -487,7 +660,7 @@ class _AccountActionsState extends State<_AccountActions> {
                                           ScaffoldMessenger.of(context)
                                               .showSnackBar(const SnackBar(
                                                   content: Text(
-                                                      'Đã từ chối và hoàn tiền về ví tài xế.')));
+                                                      'Đã từ chối và hoàn tiền về ví.')));
                                         }
                                       } on AuthException catch (e) {
                                         if (mounted) {
