@@ -8,9 +8,13 @@ double? _tripCoordinate(Object? value, double limit) {
 }
 
 class _DriverOrdersView extends StatefulWidget {
-  const _DriverOrdersView({required this.onOpenMap});
+  const _DriverOrdersView({
+    required this.onOpenMap,
+    required this.onDelivered,
+  });
 
   final ValueChanged<int> onOpenMap;
+  final VoidCallback onDelivered;
 
   @override
   State<_DriverOrdersView> createState() => _DriverOrdersViewState();
@@ -22,6 +26,12 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
   late Future<List<dynamic>> _offers;
   late Future<List<dynamic>> _activity;
   bool _saving = false;
+  String _historyFilter = 'all';
+
+  String _formatVnd(double amount) {
+    final s = amount.toStringAsFixed(0);
+    return '${s.replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ';
+  }
 
   Future<String?> _selectDriverReason({required bool rejectingOffer}) async {
     final reasons = rejectingOffer
@@ -70,6 +80,13 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
         ),
       ),
     );
+  }
+
+  double _netEarning(Map<String, dynamic> item) {
+    final direct = double.tryParse((item['driverEarning'] ?? '').toString());
+    if (direct != null) return direct;
+    final gross = double.tryParse((item['deliveryFee'] ?? 0).toString()) ?? 0;
+    return (gross * 0.8).roundToDouble();
   }
 
   @override
@@ -126,12 +143,12 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Trung tâm tài xế',
+                        Text('Lịch sử & Thống kê',
                             style: GoogleFonts.inter(
                                 color: AppColors.textPrimary,
                                 fontSize: 20,
                                 fontWeight: FontWeight.w900)),
-                        Text('Nhận chuyến trong bán kính 5 km quanh bạn',
+                        Text('Tổng hợp thu nhập và các chuyến giao của bạn',
                             style: GoogleFonts.inter(
                                 color: AppColors.textMuted, fontSize: 12)),
                       ],
@@ -213,7 +230,7 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                                       style: GoogleFonts.inter(
                                           color: AppColors.textPrimary,
                                           fontWeight: FontWeight.w800))),
-                              Text('${offer['deliveryFee'] ?? 0} đ',
+                              Text('${_netEarning(offer).toStringAsFixed(0)} đ',
                                   style: GoogleFonts.inter(
                                       color: AppColors.accent,
                                       fontWeight: FontWeight.w900)),
@@ -267,21 +284,157 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                   );
                 },
               ),
-              const SizedBox(height: 22),
-              Text('Chuyến của tôi',
-                  style: GoogleFonts.inter(
-                      color: AppColors.textPrimary,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 10),
+              const SizedBox(height: 18),
+              // ── Thống kê chuyến giao ──────────────────
               FutureBuilder<List<dynamic>>(
                 future: _activity,
                 builder: (context, snapshot) {
-                  final trips = snapshot.data ?? [];
+                  final allTrips = (snapshot.data ?? [])
+                      .whereType<Map<String, dynamic>>()
+                      .toList();
+                  final now = DateTime.now();
+                  var totalEarned = 0.0;
+                  var todayEarned = 0.0;
+                  var deliveredCount = 0;
+                  var activeCount = 0;
+                  for (final t in allTrips) {
+                    final st = (t['currentStatus'] ?? t['status'] ?? '')
+                        .toString();
+                    final net = _netEarning(t);
+                    if (st == 'delivered') {
+                      deliveredCount++;
+                      totalEarned += net;
+                      final dt = DateTime.tryParse(
+                          (t['deliveredAt'] ?? t['createdAt'] ?? '')
+                              .toString());
+                      if (dt != null) {
+                        final local = dt.toLocal();
+                        if (local.year == now.year &&
+                            local.month == now.month &&
+                            local.day == now.day) {
+                          todayEarned += net;
+                        }
+                      }
+                    } else if (const {
+                      'driver_accepted',
+                      'pickup_in_progress',
+                      'picked_up',
+                      'delivery_in_progress',
+                    }.contains(st)) {
+                      activeCount++;
+                    }
+                  }
+                  final cards = [
+                    MetricCard(
+                      icon: Icons.payments_rounded,
+                      label: 'Tổng thu nhập',
+                      value: _formatVnd(totalEarned),
+                      hint: '$deliveredCount chuyến hoàn tất',
+                      accentColor: AppColors.success,
+                    ),
+                    MetricCard(
+                      icon: Icons.today_rounded,
+                      label: 'Hôm nay',
+                      value: _formatVnd(todayEarned),
+                      hint: 'thu nhập trong ngày',
+                      accentColor: AppColors.gold,
+                    ),
+                    MetricCard(
+                      icon: Icons.local_shipping_rounded,
+                      label: 'Đang thực hiện',
+                      value: '$activeCount',
+                      hint: 'tổng ${allTrips.length} chuyến',
+                      accentColor: AppColors.accent,
+                    ),
+                  ];
+                  return LayoutBuilder(builder: (context, constraints) {
+                    const gap = 10.0;
+                    final cols = constraints.maxWidth >= 560 ? 3 : 2;
+                    final w = (constraints.maxWidth - gap * (cols - 1)) / cols;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          spacing: gap,
+                          runSpacing: gap,
+                          children: [
+                            for (final c in cards) SizedBox(width: w, child: c),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        _DriverStatsCharts(
+                          trips: allTrips,
+                          netEarningOf: _netEarning,
+                          formatVnd: _formatVnd,
+                        ),
+                      ],
+                    );
+                  });
+                },
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Lịch sử chuyến giao',
+                        style: GoogleFonts.inter(
+                            color: AppColors.textPrimary,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800)),
+                  ),
+                  IconButton(
+                    tooltip: 'Tải lại',
+                    onPressed: _reload,
+                    icon: const Icon(Icons.refresh_rounded,
+                        color: AppColors.accent, size: 20),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final item in const [
+                    ('all', 'Tất cả'),
+                    ('active', 'Đang chạy'),
+                    ('delivered', 'Hoàn tất'),
+                    ('cancelled', 'Đã hủy'),
+                  ])
+                    ChoiceChip(
+                      label: Text(item.$2),
+                      selected: _historyFilter == item.$1,
+                      onSelected: (_) =>
+                          setState(() => _historyFilter = item.$1),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              FutureBuilder<List<dynamic>>(
+                future: _activity,
+                builder: (context, snapshot) {
+                  final rawTrips = (snapshot.data ?? [])
+                      .whereType<Map<String, dynamic>>()
+                      .toList();
+                  final trips = rawTrips.where((t) {
+                    final st = (t['currentStatus'] ?? t['status'] ?? '')
+                        .toString();
+                    return switch (_historyFilter) {
+                      'active' => const {
+                          'driver_accepted',
+                          'pickup_in_progress',
+                          'picked_up',
+                          'delivery_in_progress',
+                        }.contains(st),
+                      'delivered' => st == 'delivered',
+                      'cancelled' => st == 'cancelled',
+                      _ => true,
+                    };
+                  }).toList();
                   if (trips.isEmpty) {
                     return const _EmptyCard(
-                        icon: Icons.route_outlined,
-                        text: 'Chưa có chuyến đang thực hiện.');
+                        icon: Icons.history_rounded,
+                        text: 'Chưa có chuyến giao phù hợp.');
                   }
                   return Column(
                       children: trips.map((raw) {
@@ -298,15 +451,13 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                       _ => status,
                     };
                     final actionLabel = switch (status) {
-                      'driver_accepted' => 'Xác nhận đã đến',
-                      'pickup_in_progress' => 'Xác nhận đã lấy hàng',
-                      'picked_up' => 'Bắt đầu giao',
-                      'delivery_in_progress' => 'Giao thành công',
+                      'driver_accepted' => 'Xác nhận đã đến điểm lấy',
+                      'pickup_in_progress' => 'Chụp minh chứng & Lấy hàng',
+                      'picked_up' => 'Bắt đầu đi giao',
+                      'delivery_in_progress' => 'Chụp minh chứng & Giao thành công',
                       _ => null,
                     };
-                    final fee = double.tryParse(
-                            (trip['deliveryFee'] ?? 0).toString()) ??
-                        0;
+                    final netFee = _netEarning(trip);
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(16),
@@ -326,7 +477,7 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                                       color: AppColors.textPrimary,
                                       fontWeight: FontWeight.w800)),
                             ),
-                            Text('${fee.toStringAsFixed(0)} đ',
+                            Text('${netFee.toStringAsFixed(0)} đ',
                                 style: GoogleFonts.inter(
                                     color: AppColors.accent,
                                     fontWeight: FontWeight.w900)),
@@ -363,7 +514,7 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                                     color: AppColors.success, size: 18),
                                 const SizedBox(width: 8),
                                 Text(
-                                    'Thu nhập chuyến: ${fee.toStringAsFixed(0)} đ',
+                                    'Thu nhập chuyến: ${netFee.toStringAsFixed(0)} đ',
                                     style: GoogleFonts.inter(
                                         color: AppColors.success,
                                         fontWeight: FontWeight.w800)),
@@ -386,16 +537,57 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                               width: double.infinity,
                               child: FilledButton.icon(
                                 onPressed: () async {
+                                  String? proofImageBase64;
+                                  String? note;
+                                  if (status == 'pickup_in_progress' ||
+                                      status == 'delivery_in_progress') {
+                                    final isPickup =
+                                        status == 'pickup_in_progress';
+                                    final photo = await showProofPhotoDialog(
+                                      context,
+                                      isPickup: isPickup,
+                                      orderCode: trip['orderCode']?.toString(),
+                                      driverName:
+                                          profile?['fullName']?.toString(),
+                                      address: trip[isPickup
+                                              ? 'pickupAddress'
+                                              : 'deliveryAddress']
+                                          ?.toString(),
+                                      latitude: _tripCoordinate(
+                                          trip[isPickup
+                                              ? 'pickupLatitude'
+                                              : 'deliveryLatitude'],
+                                          90),
+                                      longitude: _tripCoordinate(
+                                          trip[isPickup
+                                              ? 'pickupLongitude'
+                                              : 'deliveryLongitude'],
+                                          180),
+                                    );
+                                    if (photo == null || !context.mounted) {
+                                      return;
+                                    }
+                                    proofImageBase64 = photo.base64DataUrl;
+                                    note = photo.note;
+                                  }
                                   try {
                                     final result =
                                         await _auth.advanceDriverOrder(
-                                            (trip['id'] as num).toInt());
+                                      (trip['id'] as num).toInt(),
+                                      proofImageBase64: proofImageBase64,
+                                      note: note,
+                                    );
                                     if (!context.mounted) return;
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
                                           content: Text(
                                               result['message'].toString())),
                                     );
+                                    if (result['currentStatus']?.toString() ==
+                                        'delivered') {
+                                      widget.onDelivered();
+                                      return;
+                                    }
                                     _reload();
                                   } on AuthException catch (error) {
                                     if (context.mounted) {
@@ -405,8 +597,9 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                                     }
                                   }
                                 },
-                                icon: Icon(status == 'delivery_in_progress'
-                                    ? Icons.check_circle_rounded
+                                icon: Icon(status == 'pickup_in_progress' ||
+                                        status == 'delivery_in_progress'
+                                    ? Icons.camera_alt_rounded
                                     : Icons.navigate_next_rounded),
                                 label: Text(actionLabel),
                               ),
@@ -444,4 +637,406 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
           );
         },
       );
+}
+
+class _DriverStatsCharts extends StatelessWidget {
+  const _DriverStatsCharts({
+    required this.trips,
+    required this.netEarningOf,
+    required this.formatVnd,
+  });
+
+  final List<Map<String, dynamic>> trips;
+  final double Function(Map<String, dynamic>) netEarningOf;
+  final String Function(double) formatVnd;
+
+  String _shortMoney(double v) {
+    if (v <= 0) return '';
+    if (v >= 1000000) return '${(v / 1000000).toStringAsFixed(1)}tr';
+    if (v >= 1000) return '${(v / 1000).round()}k';
+    return '${v.round()}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final days = List.generate(
+      7,
+      (i) => today.subtract(Duration(days: 6 - i)),
+    );
+    final dailyRevenue = List<double>.filled(7, 0);
+    var delivered = 0;
+    var active = 0;
+    var cancelled = 0;
+
+    for (final t in trips) {
+      final st = (t['currentStatus'] ?? t['status'] ?? '').toString();
+      if (st == 'delivered') {
+        delivered++;
+        final dt = DateTime.tryParse(
+          (t['deliveredAt'] ?? t['createdAt'] ?? '').toString(),
+        )?.toLocal();
+        if (dt != null) {
+          final day = DateTime(dt.year, dt.month, dt.day);
+          final diff = today.difference(day).inDays;
+          if (diff >= 0 && diff < 7) {
+            dailyRevenue[6 - diff] += netEarningOf(t);
+          }
+        }
+      } else if (st == 'cancelled') {
+        cancelled++;
+      } else if (const {
+        'driver_accepted',
+        'pickup_in_progress',
+        'picked_up',
+        'delivery_in_progress',
+      }.contains(st)) {
+        active++;
+      }
+    }
+
+    final total7Days = dailyRevenue.fold<double>(0, (a, b) => a + b);
+    final maxDaily = dailyRevenue.fold<double>(0, (a, b) => a > b ? a : b);
+    final totalTrips = delivered + active + cancelled;
+    final completionRate =
+        totalTrips == 0 ? 0 : ((delivered / totalTrips) * 100).round();
+
+    final barChart = Container(
+      padding: const EdgeInsets.all(16),
+      decoration: AppDeco.card(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.bar_chart_rounded,
+                  color: AppColors.accent, size: 18),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Thu nhập 7 ngày gần nhất',
+                  style: GoogleFonts.inter(
+                    color: AppColors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Text(
+                formatVnd(total7Days),
+                style: GoogleFonts.inter(
+                  color: AppColors.success,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 145,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: List.generate(7, (i) {
+                final val = dailyRevenue[i];
+                final frac = maxDaily > 0 ? (val / maxDaily).clamp(0.0, 1.0) : 0.0;
+                final isToday = i == 6;
+                final d = days[i];
+                final label = isToday ? 'Nay' : '${d.day}/${d.month}';
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        SizedBox(
+                          height: 16,
+                          child: Text(
+                            _shortMoney(val),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              color: isToday
+                                  ? AppColors.success
+                                  : AppColors.textSecondary,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: FractionallySizedBox(
+                              heightFactor: val > 0 ? (0.14 + frac * 0.86) : 0.06,
+                              widthFactor: 0.72,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(8),
+                                    bottom: Radius.circular(3),
+                                  ),
+                                  gradient: val > 0
+                                      ? LinearGradient(
+                                          begin: Alignment.bottomCenter,
+                                          end: Alignment.topCenter,
+                                          colors: isToday
+                                              ? const [
+                                                  Color(0xFF079067),
+                                                  Color(0xFF10E89A),
+                                                ]
+                                              : const [
+                                                  Color(0xFF006D9C),
+                                                  Color(0xFF00D4FF),
+                                                ],
+                                        )
+                                      : null,
+                                  color: val > 0
+                                      ? null
+                                      : AppColors.textMuted
+                                          .withValues(alpha: .18),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          label,
+                          style: GoogleFonts.inter(
+                            color: isToday
+                                ? AppColors.textPrimary
+                                : AppColors.textMuted,
+                            fontSize: 10,
+                            fontWeight:
+                                isToday ? FontWeight.w800 : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final donutChart = Container(
+      padding: const EdgeInsets.all(16),
+      decoration: AppDeco.card(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.pie_chart_rounded,
+                  color: AppColors.gold, size: 18),
+              const SizedBox(width: 6),
+              Text(
+                'Tỉ lệ chuyến giao',
+                style: GoogleFonts.inter(
+                  color: AppColors.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              SizedBox(
+                width: 112,
+                height: 112,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    CustomPaint(
+                      size: const Size.square(112),
+                      painter: _TripDonutPainter(
+                        delivered: delivered,
+                        active: active,
+                        cancelled: cancelled,
+                      ),
+                    ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$completionRate%',
+                          style: GoogleFonts.inter(
+                            color: AppColors.textPrimary,
+                            fontSize: 19,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          'hoàn tất',
+                          style: GoogleFonts.inter(
+                            color: AppColors.textMuted,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _LegendRow(
+                      color: AppColors.success,
+                      label: 'Hoàn tất',
+                      count: delivered,
+                      total: totalTrips,
+                    ),
+                    const SizedBox(height: 8),
+                    _LegendRow(
+                      color: AppColors.accent,
+                      label: 'Đang chạy',
+                      count: active,
+                      total: totalTrips,
+                    ),
+                    const SizedBox(height: 8),
+                    _LegendRow(
+                      color: AppColors.error,
+                      label: 'Đã hủy',
+                      count: cancelled,
+                      total: totalTrips,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return LayoutBuilder(builder: (context, constraints) {
+      if (constraints.maxWidth >= 680) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 6, child: barChart),
+            const SizedBox(width: 12),
+            Expanded(flex: 5, child: donutChart),
+          ],
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          barChart,
+          const SizedBox(height: 12),
+          donutChart,
+        ],
+      );
+    });
+  }
+}
+
+class _LegendRow extends StatelessWidget {
+  const _LegendRow({
+    required this.color,
+    required this.label,
+    required this.count,
+    required this.total,
+  });
+
+  final Color color;
+  final String label;
+  final int count;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = total == 0 ? 0 : ((count / total) * 100).round();
+    return Row(
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              color: AppColors.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        Text(
+          '$count ($pct%)',
+          style: GoogleFonts.inter(
+            color: AppColors.textPrimary,
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TripDonutPainter extends CustomPainter {
+  const _TripDonutPainter({
+    required this.delivered,
+    required this.active,
+    required this.cancelled,
+  });
+
+  final int delivered;
+  final int active;
+  final int cancelled;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 14.0;
+    final rect = Offset.zero & size;
+    final arcRect = rect.deflate(stroke / 2);
+    final bgPaint = Paint()
+      ..color = AppColors.textMuted.withValues(alpha: .18)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    canvas.drawArc(arcRect, 0, 6.2831853, false, bgPaint);
+
+    final total = delivered + active + cancelled;
+    if (total <= 0) return;
+
+    final segments = [
+      (delivered, AppColors.success),
+      (active, AppColors.accent),
+      (cancelled, AppColors.error),
+    ];
+    var startAngle = -1.5707963; // -pi/2 (top)
+    for (final seg in segments) {
+      if (seg.$1 <= 0) continue;
+      final sweep = (seg.$1 / total) * 6.2831853;
+      final paint = Paint()
+        ..color = seg.$2
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.butt;
+      canvas.drawArc(arcRect, startAngle, sweep, false, paint);
+      startAngle += sweep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TripDonutPainter oldDelegate) =>
+      oldDelegate.delivered != delivered ||
+      oldDelegate.active != active ||
+      oldDelegate.cancelled != cancelled;
 }

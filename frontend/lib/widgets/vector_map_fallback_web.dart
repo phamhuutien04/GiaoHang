@@ -48,7 +48,7 @@ class _VectorMapFrameState extends State<_VectorMapFrame> {
         widget.onFailure();
       }
     });
-    channel.port1.start();
+    // dart:html's onMessage stream automatically starts the MessagePort.
     // Only the embedded frame receives this port. Window identity is not
     // reliable across origins in dart:html's EventTarget wrapper.
     target.postMessage(widget.payload, '*', [channel.port2]);
@@ -57,7 +57,7 @@ class _VectorMapFrameState extends State<_VectorMapFrame> {
   void _attach(Object element) {
     final frame = element as html.IFrameElement;
     frame
-      ..title = 'Bản đồ OpenStreetMap'
+      ..title = 'Bản đồ giao hàng'
       ..setAttribute('sandbox', 'allow-scripts')
       ..style.border = '0'
       ..style.width = '100%'

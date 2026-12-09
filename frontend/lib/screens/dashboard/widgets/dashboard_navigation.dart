@@ -92,8 +92,8 @@ class _DesktopSidebar extends StatelessWidget {
               onTap: () => onSelect(0),
             ),
             _SideItem(
-              icon: Icons.local_shipping_outlined,
-              label: isDriver ? 'Chuyến xe của tôi' : 'Đơn hàng & Lộ trình',
+              icon: isDriver ? Icons.history_rounded : Icons.local_shipping_outlined,
+              label: isDriver ? 'Lịch sử & Thống kê' : 'Đơn hàng & Lộ trình',
               selected: selected == 1,
               onTap: () => onSelect(1),
             ),
@@ -336,12 +336,18 @@ class _TopBar extends StatelessWidget {
 const _shipperMapTab = 4;
 
 const _shipperTabs = [
-  ('Tổng quan', Icons.space_dashboard_outlined),
-  ('Chuyến xe', Icons.local_shipping_outlined),
-  ('Ví điện tử', Icons.account_balance_wallet_outlined),
-  ('Hồ sơ', Icons.person_outline_rounded),
-  ('Bản đồ', Icons.map_outlined),
+  (0, 'Tổng quan', Icons.space_dashboard_outlined),
+  (1, 'Lịch sử', Icons.history_rounded),
+  (3, 'Hồ sơ & Ví', Icons.person_outline_rounded),
 ];
+
+String _shipperTabTitle(int selected) {
+  if (selected == _shipperMapTab) return 'Bản đồ';
+  for (final tab in _shipperTabs) {
+    if (tab.$1 == selected) return tab.$2;
+  }
+  return 'Tổng quan';
+}
 
 const _shipperMenuWidth = 216.0;
 
@@ -351,12 +357,14 @@ class _ShipperTabRail extends StatelessWidget {
     required this.extended,
     required this.onSelect,
     required this.onToggle,
+    required this.onLogout,
   });
 
   final int selected;
   final bool extended;
   final ValueChanged<int> onSelect;
   final VoidCallback onToggle;
+  final VoidCallback onLogout;
 
   Widget _item({
     required IconData icon,
@@ -434,27 +442,45 @@ class _ShipperTabRail extends StatelessWidget {
         clipBehavior: Clip.hardEdge,
         child: LayoutBuilder(builder: (context, size) {
           final showLabels = size.maxWidth >= 160;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+          return Column(
             children: [
-              _item(
-                icon: extended ? Icons.menu_open_rounded : Icons.menu_rounded,
-                label: extended ? 'Thu gọn menu' : 'Mở rộng menu',
-                showLabel: showLabels,
-                onTap: onToggle,
-              ),
-              const Divider(height: 17, color: Color(0xFF2B3D58)),
-              for (final (index, tab) in _shipperTabs.indexed)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: _item(
-                    icon: tab.$2,
-                    label: tab.$1,
-                    showLabel: showLabels,
-                    selected: selected == index,
-                    onTap: () => onSelect(index),
-                  ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+                  children: [
+                    _item(
+                      icon: extended
+                          ? Icons.menu_open_rounded
+                          : Icons.menu_rounded,
+                      label: extended ? 'Thu gọn menu' : 'Mở rộng menu',
+                      showLabel: showLabels,
+                      onTap: onToggle,
+                    ),
+                    const Divider(height: 17, color: Color(0xFF2B3D58)),
+                    for (final tab in _shipperTabs)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: _item(
+                          icon: tab.$3,
+                          label: tab.$2,
+                          showLabel: showLabels,
+                          selected: selected == tab.$1,
+                          onTap: () => onSelect(tab.$1),
+                        ),
+                      ),
+                  ],
                 ),
+              ),
+              const Divider(height: 1, color: Color(0xFF2B3D58)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+                child: _item(
+                  icon: Icons.logout_rounded,
+                  label: 'Đăng xuất',
+                  showLabel: showLabels,
+                  onTap: onLogout,
+                ),
+              ),
             ],
           );
         }),
@@ -485,18 +511,12 @@ class _CompactShipperHeader extends StatelessWidget {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                _shipperTabs[selected].$1,
+                _shipperTabTitle(selected),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style:
                     const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
-            ),
-            IconButton(
-              tooltip: 'Đăng xuất',
-              onPressed: onLogout,
-              icon: const Icon(Icons.logout,
-                  size: 20, color: AppColors.textSecondary),
             ),
           ]),
         ),

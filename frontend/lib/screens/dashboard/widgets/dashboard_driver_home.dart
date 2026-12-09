@@ -2,8 +2,9 @@ part of '../dashboard_screen.dart';
 
 // ─── Driver Home ──────────────────────────────────────────────────────────────
 class _DriverHome extends StatefulWidget {
-  const _DriverHome({required this.name});
+  const _DriverHome({required this.name, required this.onOpenMap});
   final String name;
+  final ValueChanged<int> onOpenMap;
   @override
   State<_DriverHome> createState() => _DriverHomeState();
 }
@@ -81,6 +82,56 @@ class _DriverHomeState extends State<_DriverHome> {
     } on AuthException catch (e) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  double _netEarning(Map<String, dynamic> item) {
+    final direct = double.tryParse((item['driverEarning'] ?? '').toString());
+    if (direct != null) return direct;
+    final gross = double.tryParse((item['deliveryFee'] ?? 0).toString()) ?? 0;
+    return (gross * 0.8).roundToDouble();
+  }
+
+  String _tripStatusLabel(String status) => switch (status) {
+        'driver_accepted' => 'Đang đến điểm lấy',
+        'pickup_in_progress' => 'Đã đến điểm lấy',
+        'picked_up' => 'Đã lấy hàng',
+        'delivery_in_progress' => 'Đang giao hàng',
+        'delivered' => 'Giao hàng thành công',
+        'cancelled' => 'Đã hủy',
+        _ => status,
+      };
+
+  Future<void> _acceptOffer(int orderId) async {
+    try {
+      await _auth.acceptDriverOffer(orderId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Đã nhận đơn! Đang mở bản đồ…')),
+      );
+      _reload();
+      widget.onOpenMap(orderId);
+    } on AuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
+  Future<void> _rejectOffer(int orderId) async {
+    try {
+      await _auth.rejectDriverOffer(orderId, 'Không phù hợp với lộ trình');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Đã từ chối đơn.')),
+      );
+      _reload();
+    } on AuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
     }
   }
 
@@ -250,6 +301,197 @@ class _DriverHomeState extends State<_DriverHome> {
               ],
               const SizedBox(height: 18),
 
+              // ── Nhận đơn & Đơn đang thực hiện ngay trên Tổng quan ──
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Đơn gần bạn (trong 5 km)',
+                        style: GoogleFonts.inter(
+                          color: AppColors.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        )),
+                  ),
+                  IconButton(
+                    tooltip: 'Tải lại đơn',
+                    onPressed: _reload,
+                    icon: const Icon(Icons.refresh_rounded,
+                        color: AppColors.accent, size: 20),
+                  ),
+                ],
+              ),
+              FutureBuilder<List<dynamic>>(
+                future: _offers,
+                builder: (context, s) {
+                  final offers = s.data ?? [];
+                  if (s.connectionState == ConnectionState.waiting) {
+                    return const LinearProgressIndicator(
+                        color: AppColors.accent);
+                  }
+                  if (offers.isEmpty) {
+                    return _EmptyCard(
+                        icon: Icons.near_me_outlined,
+                        text: available
+                            ? 'Đang tìm đơn trong bán kính 5 km.'
+                            : 'Bật sẵn sàng để nhận đơn gần bạn.');
+                  }
+                  return Column(
+                    children: offers.map((raw) {
+                      final offer = raw as Map<String, dynamic>;
+                      final matching =
+                          offer['matching'] as Map<String, dynamic>? ?? {};
+                      final offerId = (offer['id'] as num).toInt();
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(14),
+                        decoration: AppDeco.card(),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [
+                              Expanded(
+                                child: Text(
+                                  offer['orderCode']?.toString() ?? 'Đơn giao',
+                                  style: GoogleFonts.inter(
+                                    color: AppColors.textPrimary,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${_netEarning(offer).toStringAsFixed(0)} đ',
+                                style: GoogleFonts.inter(
+                                  color: AppColors.accent,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ]),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Lấy: ${offer['pickupAddress'] ?? 'Chưa cập nhật'}',
+                              style: GoogleFonts.inter(
+                                  color: AppColors.textSecondary, fontSize: 12),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Giao: ${offer['deliveryAddress'] ?? 'Chưa cập nhật'}',
+                              style: GoogleFonts.inter(
+                                  color: AppColors.textPrimary, fontSize: 12),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(children: [
+                              Expanded(
+                                child: Text(
+                                  '${matching['distanceKm'] ?? '?'} km · ${matching['etaMinutes'] ?? '?'} phút đến điểm lấy',
+                                  style: GoogleFonts.inter(
+                                    color: AppColors.success,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              OutlinedButton(
+                                onPressed: () => _rejectOffer(offerId),
+                                child: const Text('Từ chối'),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton(
+                                onPressed: () => _acceptOffer(offerId),
+                                child: const Text('Nhận đơn'),
+                              ),
+                            ]),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+              const SizedBox(height: 18),
+
+              // ── Đơn đang thực hiện ───────────────────
+              FutureBuilder<List<dynamic>>(
+                future: _activity,
+                builder: (context, s) {
+                  final activeTrips = (s.data ?? [])
+                      .whereType<Map<String, dynamic>>()
+                      .where((o) => const {
+                            'driver_accepted',
+                            'pickup_in_progress',
+                            'picked_up',
+                            'delivery_in_progress',
+                          }.contains(o['currentStatus']?.toString() ?? ''))
+                      .toList();
+                  if (activeTrips.isEmpty) return const SizedBox.shrink();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('Đơn đang thực hiện',
+                          style: GoogleFonts.inter(
+                            color: AppColors.textPrimary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          )),
+                      const SizedBox(height: 10),
+                      ...activeTrips.map((trip) {
+                        final id = (trip['id'] as num).toInt();
+                        final status = trip['currentStatus']?.toString() ?? '';
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(14),
+                          decoration: AppDeco.card(),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(children: [
+                                Expanded(
+                                  child: Text(
+                                    trip['orderCode']?.toString() ?? 'Đơn giao',
+                                    style: GoogleFonts.inter(
+                                      color: AppColors.textPrimary,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                StatusBadge(
+                                  label: _tripStatusLabel(status),
+                                  color: AppColors.accent,
+                                  small: true,
+                                ),
+                              ]),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Lấy: ${trip['pickupAddress'] ?? 'Chưa cập nhật'}',
+                                style: const TextStyle(
+                                    color: AppColors.textSecondary,
+                                    fontSize: 12),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Giao: ${trip['deliveryAddress'] ?? 'Chưa cập nhật'}',
+                                style: const TextStyle(
+                                    color: AppColors.textPrimary, fontSize: 12),
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: FilledButton.icon(
+                                  onPressed: () => widget.onOpenMap(id),
+                                  icon: const Icon(Icons.navigation_rounded,
+                                      size: 18),
+                                  label: const Text('Mở bản đồ & Điều hướng'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                      const SizedBox(height: 14),
+                    ],
+                  );
+                },
+              ),
+
               // ── Metrics ──────────────────────────────
               FutureBuilder<List<dynamic>>(
                 future: _vehicles,
@@ -397,60 +639,8 @@ class _DriverHomeState extends State<_DriverHome> {
               ),
               const SizedBox(height: 20),
 
-              Text('Đơn gần bạn (trong 5 km)',
-                  style: GoogleFonts.inter(
-                    color: AppColors.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  )),
-              const SizedBox(height: 10),
-              FutureBuilder<List<dynamic>>(
-                future: _offers,
-                builder: (context, s) {
-                  final offers = s.data ?? [];
-                  if (s.connectionState == ConnectionState.waiting) {
-                    return const LinearProgressIndicator(color: AppColors.accent);
-                  }
-                  if (offers.isEmpty) {
-                    return _EmptyCard(
-                        icon: Icons.near_me_outlined,
-                        text: available
-                            ? 'Đang tìm đơn trong bán kính 5 km.'
-                            : 'Bật sẵn sàng để nhận đơn gần bạn.');
-                  }
-                  return Column(children: offers.map((raw) {
-                    final offer = raw as Map<String, dynamic>;
-                    final matching = offer['matching'] as Map<String, dynamic>? ?? {};
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      decoration: AppDeco.card(),
-                      child: ListTile(
-                        title: Text(offer['orderCode']?.toString() ?? 'Đơn giao',
-                            style: GoogleFonts.inter(
-                                color: AppColors.textPrimary,
-                                fontWeight: FontWeight.w700)),
-                        subtitle: Text(
-                          '${matching['distanceKm'] ?? '?'} km · khoảng ${matching['etaMinutes'] ?? '?'} phút đến điểm lấy',
-                          style: GoogleFonts.inter(
-                              color: AppColors.textSecondary, fontSize: 12),
-                        ),
-                        trailing: FilledButton(
-                          onPressed: () async {
-                            await _auth.acceptDriverOffer(
-                                (offer['id'] as num).toInt());
-                            _reload();
-                          },
-                          child: const Text('Nhận đơn'),
-                        ),
-                      ),
-                    );
-                  }).toList());
-                },
-              ),
-              const SizedBox(height: 20),
-
               // ── Recent activity ───────────────────────
-              Text('Hoạt động gần đây',
+              Text('Lịch sử chuyến',
                   style: GoogleFonts.inter(
                     color: AppColors.textPrimary,
                     fontSize: 18,
@@ -460,48 +650,102 @@ class _DriverHomeState extends State<_DriverHome> {
               FutureBuilder<List<dynamic>>(
                 future: _activity,
                 builder: (context, s) {
-                  if (s.connectionState == ConnectionState.waiting)
+                  if (s.connectionState == ConnectionState.waiting) {
                     return LinearProgressIndicator(
                         backgroundColor: AppColors.textMuted.withValues(alpha: .2),
                         color: AppColors.accent);
-                  if (s.hasError)
-                    return _EmptyCard(
+                  }
+                  if (s.hasError) {
+                    return const _EmptyCard(
                         icon: Icons.history, text: 'Không tải được lịch sử.');
+                  }
                   final orders = s.data ?? [];
-                  if (orders.isEmpty)
-                    return _EmptyCard(
+                  if (orders.isEmpty) {
+                    return const _EmptyCard(
                         icon: Icons.route_outlined,
                         text: 'Chuyến giao hoàn tất sẽ hiển thị tại đây.');
+                  }
                   return Column(
-                    children: orders.take(5).map((raw) {
+                    children: orders.take(10).map((raw) {
                       final o = raw as Map<String, dynamic>;
+                      final status = (o['currentStatus'] ?? o['status'] ?? '')
+                          .toString();
+                      final isDelivered = status == 'delivered';
                       return Container(
-                        margin: const EdgeInsets.only(bottom: 8),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(14),
                         decoration: AppDeco.card(),
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
-                          leading: Container(
-                            width: 36,
-                            height: 36,
-                            decoration: AppDeco.iconBox(
-                                AppColors.accent.withValues(alpha: .12)),
-                            child: const Icon(Icons.local_shipping_outlined,
-                                color: AppColors.accent, size: 18),
-                          ),
-                          title: Text(o['orderCode'] as String? ?? 'Đơn giao',
-                              style: GoogleFonts.inter(
-                                  color: AppColors.textPrimary,
-                                  fontWeight: FontWeight.w600)),
-                          subtitle: Text(o['status'] as String? ?? '',
-                              style: GoogleFonts.inter(
-                                  color: AppColors.textSecondary, fontSize: 12)),
-                          trailing: Text(
-                            '${o['deliveryFee'] ?? 0} đ',
-                            style: GoogleFonts.inter(
-                                color: AppColors.accent,
-                                fontWeight: FontWeight.w700),
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: AppDeco.iconBox(
+                                      (isDelivered
+                                              ? AppColors.success
+                                              : AppColors.accent)
+                                          .withValues(alpha: .14)),
+                                  child: Icon(
+                                    isDelivered
+                                        ? Icons.verified_rounded
+                                        : Icons.local_shipping_outlined,
+                                    color: isDelivered
+                                        ? AppColors.success
+                                        : AppColors.accent,
+                                    size: 18,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        o['orderCode']?.toString() ?? 'Đơn giao',
+                                        style: GoogleFonts.inter(
+                                          color: AppColors.textPrimary,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      Text(
+                                        _tripStatusLabel(status),
+                                        style: GoogleFonts.inter(
+                                          color: isDelivered
+                                              ? AppColors.success
+                                              : AppColors.warning,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  '${_netEarning(o).toStringAsFixed(0)} đ',
+                                  style: GoogleFonts.inter(
+                                    color: AppColors.accent,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Lấy: ${o['pickupAddress'] ?? 'Chưa cập nhật'}',
+                              style: const TextStyle(
+                                  color: AppColors.textSecondary, fontSize: 12),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Giao: ${o['deliveryAddress'] ?? 'Chưa cập nhật'}',
+                              style: const TextStyle(
+                                  color: AppColors.textSecondary, fontSize: 12),
+                            ),
+                          ],
                         ),
                       );
                     }).toList(),

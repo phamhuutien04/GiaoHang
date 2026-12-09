@@ -182,19 +182,6 @@ class _DriverSearchMapDialogState extends State<DriverSearchMapDialog>
                         child: Icon(Icons.person_pin_circle_rounded,
                             color: AppColors.accent, size: 38),
                       ),
-                      Positioned(
-                        right: 8,
-                        bottom: 6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 3),
-                          color: Colors.white.withValues(alpha: .88),
-                          child: const Text(
-                            '© OpenStreetMap contributors',
-                            style: TextStyle(color: Colors.black87, fontSize: 9),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -289,10 +276,16 @@ class _OpenStreetMapTiles extends StatelessWidget {
                 width: tileSize,
                 height: tileSize,
                 child: Image.network(
-                  'https://tile.openstreetmap.org/$zoom/${centerX + col}/${centerY + row}.png',
+                  'https://a.tile.openstreetmap.fr/osmfr/$zoom/${centerX + col}/${centerY + row}.png',
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) =>
-                      Container(color: const Color(0xFF173251)),
+                  webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+                  errorBuilder: (_, __, ___) => Image.network(
+                    '${AuthService.apiBaseUrl}/locations/map-tiles/$zoom/${centerX + col}/${centerY + row}.png',
+                    fit: BoxFit.cover,
+                    webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                    errorBuilder: (_, __, ___) =>
+                        Container(color: const Color(0xFF173251)),
+                  ),
                 ),
               ),
         ],

@@ -1,4 +1,4 @@
-const express=require('express');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const {requireAdmin}=require('./middleware/authorize');const router=express.Router();router.use(requireAuth,requireAdmin);
+const express=require('express');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const {requireAdmin}=require('./middleware/authorize');const {ensureWithdrawalTables}=require('./services/withdrawals');const router=express.Router();router.use(requireAuth,requireAdmin);
 router.use(require('./admin-reports.routes'));
 router.get('/users',async(req,res,next)=>{try{const [users]=await db.execute('SELECT id,full_name AS fullName,email,role,status,created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 500');res.json({users});}catch(e){next(e);}});
 router.get('/users/:id',async(req,res,next)=>{try{const [[user]]=await db.execute('SELECT id,full_name AS fullName,email,role,status,created_at AS createdAt FROM users WHERE id=? LIMIT 1',[req.params.id]);if(!user)return res.status(404).json({message:'Không tìm thấy tài khoản.'});const [addresses]=await db.execute('SELECT id,label,contact_name AS contactName,contact_phone AS contactPhone,address_line AS addressLine,ward,district,city,is_default AS isDefault FROM addresses WHERE user_id=? ORDER BY is_default DESC,id',[req.params.id]);const [history]=await db.execute('SELECT old_status AS oldStatus,new_status AS newStatus,reason,created_at AS createdAt FROM account_status_history WHERE user_id=? ORDER BY created_at DESC LIMIT 20',[req.params.id]);res.json({user,addresses,statusHistory:history});}catch(e){next(e);}});
@@ -9,6 +9,101 @@ router.get('/vehicles',async(req,res,next)=>{try{const [vehicles]=await db.execu
 router.patch('/vehicles/:id/review',async(req,res,next)=>{const status=req.body.status;const note=typeof req.body.reviewNote==='string'?req.body.reviewNote.trim():null;if(!['approved','rejected'].includes(status)||(note&&note.length>500)||(status==='rejected'&&(!note||note.length<3)))return res.status(400).json({message:'Kết quả duyệt không hợp lệ; từ chối cần ghi rõ lý do.'});const c=await db.getConnection();try{await c.beginTransaction();const [rows]=await c.execute('SELECT driver_user_id FROM vehicles WHERE id=? FOR UPDATE',[req.params.id]);if(!rows.length){await c.rollback();return res.status(404).json({message:'Không tìm thấy phương tiện.'});}await c.execute('UPDATE vehicles SET review_status=?,review_note=?,reviewed_by_user_id=?,reviewed_at=NOW(),is_active=? WHERE id=?',[status,note,req.auth.sub,status==='approved'?1:0,req.params.id]);if(status==='rejected')await c.execute('UPDATE driver_profiles SET is_available=0 WHERE user_id=?',[rows[0].driver_user_id]);await c.commit();res.json({message:status==='approved'?'Đã duyệt phương tiện.':'Đã từ chối phương tiện và tắt trạng thái nhận đơn.'});}catch(e){await c.rollback();next(e);}finally{c.release();}});
 router.get('/businesses',async(req,res,next)=>{try{const [businesses]=await db.execute('SELECT b.id,b.business_name AS businessName,b.tax_code AS taxCode,b.phone,b.status,b.created_at AS createdAt,u.full_name AS ownerName,u.email AS ownerEmail FROM businesses b JOIN users u ON u.id=b.owner_user_id ORDER BY b.created_at DESC');res.json({businesses});}catch(e){next(e);}});
 router.patch('/businesses/:id/status',async(req,res,next)=>{const status=req.body.status;if(!['active','disabled','pending'].includes(status))return res.status(400).json({message:'Trạng thái doanh nghiệp không hợp lệ.'});try{const [r]=await db.execute('UPDATE businesses SET status=? WHERE id=?',[status,req.params.id]);if(!r.affectedRows)return res.status(404).json({message:'Không tìm thấy doanh nghiệp.'});res.json({message:'Đã cập nhật trạng thái doanh nghiệp.'});}catch(e){next(e);}});
+router.get('/withdrawals', async (req, res, next) => {
+  try {
+    await ensureWithdrawalTables();
+    const [withdrawals] = await db.execute(
+      `SELECT w.id, w.user_id AS userId, u.full_name AS driverName, u.email AS driverEmail,
+              w.bank_name AS bankName, w.account_number AS accountNumber,
+              w.account_holder AS accountHolder, CAST(w.amount AS DOUBLE) AS amount,
+              w.status, w.admin_note AS adminNote, w.created_at AS createdAt,
+              w.reviewed_at AS reviewedAt
+       FROM withdrawal_requests w
+       JOIN users u ON u.id = w.user_id
+       ORDER BY CASE w.status WHEN 'pending' THEN 0 ELSE 1 END, w.created_at DESC
+       LIMIT 200`,
+    );
+    return res.json({ withdrawals });
+  } catch (e) {
+    return next(e);
+  }
+});
+
+router.patch('/withdrawals/:id/review', async (req, res, next) => {
+  const status = req.body?.status;
+  const note = typeof req.body?.reviewNote === 'string' ? req.body.reviewNote.trim() : '';
+  if (!['approved', 'rejected'].includes(status) || note.length > 500 || (status === 'rejected' && note.length < 3)) {
+    return res.status(400).json({ message: 'Kết quả duyệt không hợp lệ; từ chối cần ghi rõ lý do (ít nhất 3 ký tự).' });
+  }
+  let c;
+  try {
+    await ensureWithdrawalTables();
+    c = await db.getConnection();
+    await c.beginTransaction();
+    const [[item]] = await c.execute(
+      "SELECT * FROM withdrawal_requests WHERE id = ? AND status = 'pending' FOR UPDATE",
+      [req.params.id],
+    );
+    if (!item) {
+      await c.rollback();
+      return res.status(404).json({ message: 'Không tìm thấy yêu cầu rút tiền đang chờ duyệt.' });
+    }
+    await c.execute(
+      'UPDATE withdrawal_requests SET status = ?, admin_note = ?, reviewed_by_user_id = ?, reviewed_at = NOW() WHERE id = ?',
+      [status, note || null, req.auth.sub, item.id],
+    );
+    if (status === 'approved') {
+      if (item.wallet_transaction_id) {
+        await c.execute(
+          "UPDATE wallet_transactions SET status = 'completed' WHERE id = ?",
+          [item.wallet_transaction_id],
+        );
+      }
+    } else {
+      if (item.wallet_transaction_id) {
+        await c.execute(
+          "UPDATE wallet_transactions SET status = 'cancelled' WHERE id = ?",
+          [item.wallet_transaction_id],
+        );
+      }
+      const [[wallet]] = await c.execute(
+        'SELECT id, balance FROM wallets WHERE id = ? FOR UPDATE',
+        [item.wallet_id],
+      );
+      if (wallet) {
+        const refundAmount = Number(item.amount || 0);
+        const before = Number(wallet.balance || 0);
+        const after = before + refundAmount;
+        await c.execute('UPDATE wallets SET balance = ? WHERE id = ?', [after, wallet.id]);
+        await c.execute(
+          `INSERT INTO wallet_transactions
+            (wallet_id, transaction_type, amount, balance_before, balance_after, description, reference_type, reference_id, status)
+           VALUES (?, 'refund', ?, ?, ?, ?, 'admin', ?, 'completed')`,
+          [
+            wallet.id,
+            refundAmount,
+            before,
+            after,
+            `Hoàn tiền yêu cầu rút #${item.id} bị từ chối (${note})`,
+            item.id,
+          ],
+        );
+      }
+    }
+    await c.commit();
+    return res.json({
+      message: status === 'approved'
+        ? 'Đã duyệt yêu cầu rút tiền.'
+        : 'Đã từ chối yêu cầu rút tiền và hoàn số dư về ví tài xế.',
+    });
+  } catch (e) {
+    if (c) await c.rollback();
+    return next(e);
+  } finally {
+    if (c) c.release();
+  }
+});
+
 module.exports=router;
 
 

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
@@ -29,6 +30,14 @@ class DeliveryRouteCard extends StatefulWidget {
     this.pickupLongitude,
     this.deliveryLatitude,
     this.deliveryLongitude,
+    this.driverLatitude,
+    this.driverLongitude,
+    this.followDriver = false,
+    this.showGeofence500m = false,
+    this.geofenceSatisfied = false,
+    this.pickupPinLabel,
+    this.deliveryPinLabel,
+    this.onRouteLoaded,
     this.showMap = true,
     this.navigationPreview = false,
     this.fillViewport = false,
@@ -49,6 +58,14 @@ class DeliveryRouteCard extends StatefulWidget {
   final double? pickupLongitude;
   final double? deliveryLatitude;
   final double? deliveryLongitude;
+  final double? driverLatitude;
+  final double? driverLongitude;
+  final bool followDriver;
+  final bool showGeofence500m;
+  final bool geofenceSatisfied;
+  final String? pickupPinLabel;
+  final String? deliveryPinLabel;
+  final ValueChanged<List<MapCoordinates>>? onRouteLoaded;
   final bool showMap;
   final bool navigationPreview;
   final bool fillViewport;
@@ -59,6 +76,7 @@ class DeliveryRouteCard extends StatefulWidget {
 
 class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
   List<_GeoPoint>? _roadRoute;
+  List<_NavStep> _navSteps = const [];
   bool _routeUnavailable = false;
   bool _loadingRoute = false;
   double? _roadDistanceKm;
@@ -82,6 +100,7 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
         oldWidget.deliveryLatitude != widget.deliveryLatitude ||
         oldWidget.deliveryLongitude != widget.deliveryLongitude) {
       _roadRoute = null;
+      _navSteps = const [];
       _routeUnavailable = false;
       _loadingRoute = false;
       _roadDistanceKm = null;
@@ -132,13 +151,18 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
         return _GeoPoint(
             (pair[1] as num).toDouble(), (pair[0] as num).toDouble());
       }).toList(growable: false);
+      final parsedSteps = _parseNavSteps(route, widget.deliveryTitle);
       setState(() {
         _roadRoute = points;
+        _navSteps = parsedSteps;
         _routeUnavailable = false;
         _roadDistanceKm = (route['distance'] as num).toDouble() / 1000;
         _roadEtaMinutes =
             math.max(1, ((route['duration'] as num).toDouble() / 60).round());
       });
+      widget.onRouteLoaded?.call([
+        for (final p in points) (latitude: p.latitude, longitude: p.longitude),
+      ]);
     } catch (_) {
       if (mounted && requestVersion == _routeRequestVersion) {
         setState(() => _routeUnavailable = true);
@@ -171,7 +195,7 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
     final uri = Uri.https(
       'router.project-osrm.org',
       '/route/v1/driving/$startLon,$startLat;$endLon,$endLat',
-      {'overview': 'full', 'geometries': 'geojson'},
+      {'overview': 'full', 'geometries': 'geojson', 'steps': 'true'},
     );
     final response = await http.get(uri, headers: const {
       'Accept': 'application/json'
@@ -335,113 +359,289 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
     );
   }
 
-  Widget _mapPane() => Stack(
-        children: [
-          Positioned.fill(child: _buildMap()),
-          // Top-left live badge
+  _LiveNavState? _computeLiveNav() {
+    final road = _roadRoute;
+    final dLat = widget.driverLatitude;
+    final dLon = widget.driverLongitude;
+    if (road == null || road.length < 2 || dLat == null || dLon == null) {
+      return null;
+    }
+    final driver = _GeoPoint(dLat, dLon);
+    var bestIdx = 0;
+    var bestDist = double.infinity;
+    for (var i = 0; i < road.length; i++) {
+      final dist = routeDistanceMeters(
+          dLat, dLon, road[i].latitude, road[i].longitude);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    final traveled = <_GeoPoint>[
+      ...road.sublist(0, bestIdx + 1),
+      driver,
+    ];
+    final remaining = <_GeoPoint>[
+      driver,
+      if (bestIdx + 1 < road.length) ...road.sublist(bestIdx + 1),
+    ];
+
+    var remainingMeters = 0.0;
+    for (var i = 0; i < remaining.length - 1; i++) {
+      remainingMeters += routeDistanceMeters(
+        remaining[i].latitude,
+        remaining[i].longitude,
+        remaining[i + 1].latitude,
+        remaining[i + 1].longitude,
+      );
+    }
+
+    var heading = 0.0;
+    for (var i = 1; i < remaining.length; i++) {
+      final a = _world(driver, 16);
+      final b = _world(remaining[i], 16);
+      final dx = b.dx - a.dx;
+      final dy = b.dy - a.dy;
+      if (dx * dx + dy * dy > 4) {
+        // Arrow points up (-Y), so add pi/2 to atan2(dy, dx).
+        heading = math.atan2(dy, dx) + math.pi / 2;
+        break;
+      }
+    }
+
+    final totalKm = _roadDistanceKm ?? 0;
+    final totalEta = _roadEtaMinutes ?? 1;
+    final remKm = remainingMeters / 1000.0;
+    final remEta = totalKm > 0.05
+        ? math.max(1, (totalEta * (remKm / totalKm)).round())
+        : (remainingMeters < 120 ? 0 : 1);
+
+    _NavStep? nextStep;
+    double? distToTurn;
+    if (_navSteps.isNotEmpty) {
+      for (final step in _navSteps) {
+        final stepIdx = _nearestIndex(road, step.location);
+        if (stepIdx > bestIdx + 1) {
+          nextStep = step;
+          var dist = routeDistanceMeters(
+            dLat,
+            dLon,
+            road[math.min(bestIdx + 1, road.length - 1)].latitude,
+            road[math.min(bestIdx + 1, road.length - 1)].longitude,
+          );
+          for (var i = bestIdx + 1; i < stepIdx && i < road.length - 1; i++) {
+            dist += routeDistanceMeters(
+              road[i].latitude,
+              road[i].longitude,
+              road[i + 1].latitude,
+              road[i + 1].longitude,
+            );
+          }
+          distToTurn = dist;
+          break;
+        }
+      }
+      nextStep ??= _navSteps.last;
+      distToTurn ??= remainingMeters;
+    }
+
+    return _LiveNavState(
+      traveled: traveled,
+      remaining: remaining,
+      remainingMeters: remainingMeters,
+      remainingEtaMinutes: remEta,
+      headingRadians: heading,
+      nextStep: nextStep,
+      distanceToTurnMeters: distToTurn,
+    );
+  }
+
+  int _nearestIndex(List<_GeoPoint> road, _GeoPoint target) {
+    var bestIdx = 0;
+    var bestDist = double.infinity;
+    for (var i = 0; i < road.length; i++) {
+      final d = routeDistanceMeters(
+          target.latitude, target.longitude, road[i].latitude, road[i].longitude);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  String _fmtDist(double meters) {
+    if (meters < 1000) return '${meters.round()} m';
+    return '${(meters / 1000).toStringAsFixed(1)} km';
+  }
+
+  Widget _mapPane() {
+    final liveNav = _computeLiveNav();
+    final showTurnBanner = widget.navigationPreview && liveNav != null;
+    final liveDistLabel = liveNav != null
+        ? _fmtDist(liveNav.remainingMeters)
+        : (widget.distanceText ??
+            (_roadDistanceKm == null
+                ? '-- km'
+                : '${_roadDistanceKm!.toStringAsFixed(1)} km'));
+    final liveEtaLabel = liveNav != null
+        ? (liveNav.remainingMeters < 100
+            ? 'Đã tới'
+            : '${liveNav.remainingEtaMinutes} phút')
+        : (widget.etaText ??
+            (_roadEtaMinutes == null ? '-- phút' : '$_roadEtaMinutes phút'));
+
+    return Stack(
+      children: [
+        Positioned.fill(child: _buildMap(liveNav)),
+        if (showTurnBanner)
           Positioned(
-            top: 14,
-            left: 14,
+            top: 10,
+            left: 12,
+            right: 12,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: .82),
-                borderRadius: BorderRadius.circular(20),
-                border:
-                    Border.all(color: AppColors.accent.withValues(alpha: .4)),
+                color: const Color(0xFF0A4D3C).withValues(alpha: .94),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: AppColors.success.withValues(alpha: .55),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: .35),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 7,
-                    height: 7,
-                    decoration: const BoxDecoration(
-                      color: AppColors.success,
-                      shape: BoxShape.circle,
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: .16),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      liveNav.remainingMeters <= 120
+                          ? Icons.flag_rounded
+                          : (liveNav.nextStep?.icon ?? Icons.straight_rounded),
+                      color: Colors.white,
+                      size: 26,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'OpenStreetMap',
-                    style: GoogleFonts.inter(
-                      color: AppColors.accent,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.0,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          liveNav.remainingMeters <= 120
+                              ? 'Đã tới ${widget.deliveryTitle}'
+                              : (liveNav.nextStep?.instruction ??
+                                  'Đi theo tuyến đường tới ${widget.deliveryTitle}'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          liveNav.remainingMeters <= 120
+                              ? 'Bạn có thể chụp ảnh minh chứng ngay bây giờ'
+                              : '${liveNav.distanceToTurnMeters != null ? 'Còn ${_fmtDist(liveNav.distanceToTurnMeters!)} tới ngã rẽ · ' : ''}Tổng còn $liveDistLabel • $liveEtaLabel',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            color: Colors.white.withValues(alpha: .86),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          if (_roadDistanceKm != null ||
-              widget.distanceText != null ||
-              widget.etaText != null)
-            Positioned(
-              top: 14,
-              right: 14,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: .82),
-                  borderRadius: BorderRadius.circular(20),
-                  border:
-                      Border.all(color: Colors.white.withValues(alpha: .12)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.route_rounded,
-                        color: AppColors.gold, size: 13),
-                    const SizedBox(width: 5),
-                    Text(
-                      '${widget.distanceText ?? (_roadDistanceKm == null ? '-- km' : '${_roadDistanceKm!.toStringAsFixed(1)} km')} • ${widget.etaText ?? (_roadEtaMinutes == null ? '-- phút' : '$_roadEtaMinutes phút')}',
-                      style: GoogleFonts.inter(
-                        color: AppColors.textPrimary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
+        if (!showTurnBanner &&
+            (_roadDistanceKm != null ||
+                widget.distanceText != null ||
+                widget.etaText != null))
+          Positioned(
+            top: 14,
+            right: 14,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: .82),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withValues(alpha: .12)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.route_rounded,
+                      color: AppColors.gold, size: 13),
+                  const SizedBox(width: 5),
+                  Text(
+                    '$liveDistLabel • $liveEtaLabel',
+                    style: GoogleFonts.inter(
+                      color: AppColors.textPrimary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-          if (_pickupApproach)
-            const Positioned(
-              left: 16,
-              bottom: 51,
-              child: _PinTag(
-                  label: 'TÀI XẾ',
-                  color: AppColors.gold,
-                  icon: Icons.delivery_dining_rounded),
+          ),
+        if (!widget.navigationPreview && _pickupApproach)
+          const Positioned(
+            left: 16,
+            bottom: 51,
+            child: _PinTag(
+                label: 'TÀI XẾ',
+                color: AppColors.gold,
+                icon: Icons.delivery_dining_rounded),
+          ),
+        if (!widget.navigationPreview &&
+            widget.pickupLatitude != null &&
+            widget.pickupLongitude != null)
+          const Positioned(
+            left: 16,
+            bottom: 24,
+            child: _PinTag(
+              label: 'ĐIỂM LẤY',
+              color: AppColors.accent,
+              icon: Icons.storefront_rounded,
             ),
-          if (widget.pickupLatitude != null && widget.pickupLongitude != null)
-            Positioned(
-              left: 16,
-              bottom: 24,
-              child: _PinTag(
-                label: widget.navigationPreview ? 'XUẤT PHÁT' : 'ĐIỂM LẤY',
-                color: AppColors.accent,
-                icon: Icons.storefront_rounded,
-              ),
+          ),
+        if (!widget.navigationPreview &&
+            widget.deliveryLatitude != null &&
+            widget.deliveryLongitude != null)
+          const Positioned(
+            right: 16,
+            bottom: 24,
+            child: _PinTag(
+              label: 'ĐIỂM GIAO',
+              color: AppColors.success,
+              icon: Icons.flag_rounded,
             ),
-          if (widget.deliveryLatitude != null &&
-              widget.deliveryLongitude != null)
-            Positioned(
-              right: 16,
-              bottom: 24,
-              child: _PinTag(
-                label: widget.navigationPreview ? 'ĐIỂM ĐẾN' : 'ĐIỂM GIAO',
-                color: AppColors.success,
-                icon: Icons.flag_rounded,
-              ),
-            ),
-        ],
-      );
+          ),
+      ],
+    );
+  }
 
-  Widget _buildMap() {
+  Widget _buildMap(_LiveNavState? liveNav) {
     final pLat = widget.pickupLatitude;
     final pLon = widget.pickupLongitude;
     final dLat = widget.deliveryLatitude;
@@ -458,29 +658,126 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
         ),
       );
     }
-    final origin = _pickupApproach
-        ? _GeoPoint(widget.originLatitude!, widget.originLongitude!)
-        : null;
+    final origin = widget.driverLatitude != null && widget.driverLongitude != null
+        ? _GeoPoint(widget.driverLatitude!, widget.driverLongitude!)
+        : (_pickupApproach
+            ? _GeoPoint(widget.originLatitude!, widget.originLongitude!)
+            : null);
     final road = _roadRoute;
     return _OpenStreetRoadMap(
-      points: road ??
+      points: liveNav?.remaining ??
+          road ??
           [
             if (origin != null) origin,
             if (pickup != null) pickup,
             if (delivery != null) delivery
           ],
+      traveledPoints: liveNav?.traveled ?? const [],
       pickup: pickup,
       delivery: delivery,
       origin: origin,
+      driverHeadingRadians: liveNav?.headingRadians ?? 0.0,
+      followDriver: widget.followDriver,
+      pickupPinLabel: widget.pickupPinLabel ??
+          (widget.navigationPreview ? 'XUẤT PHÁT' : 'ĐIỂM LẤY'),
+      deliveryPinLabel: widget.deliveryPinLabel ??
+          (widget.navigationPreview ? 'ĐIỂM ĐẾN' : 'ĐIỂM GIAO'),
+      showGeofence500m: widget.showGeofence500m,
+      geofenceSatisfied: widget.geofenceSatisfied,
       interactive: widget.fillViewport,
       hasRoadRoute: road != null,
     );
   }
 }
 
+class _NavStep {
+  const _NavStep({
+    required this.location,
+    required this.instruction,
+    required this.icon,
+  });
+
+  final _GeoPoint location;
+  final String instruction;
+  final IconData icon;
+}
+
+class _LiveNavState {
+  const _LiveNavState({
+    required this.traveled,
+    required this.remaining,
+    required this.remainingMeters,
+    required this.remainingEtaMinutes,
+    required this.headingRadians,
+    required this.nextStep,
+    required this.distanceToTurnMeters,
+  });
+
+  final List<_GeoPoint> traveled;
+  final List<_GeoPoint> remaining;
+  final double remainingMeters;
+  final int remainingEtaMinutes;
+  final double headingRadians;
+  final _NavStep? nextStep;
+  final double? distanceToTurnMeters;
+}
+
+List<_NavStep> _parseNavSteps(
+    Map<String, dynamic> route, String destinationTitle) {
+  final legs = route['legs'] as List<dynamic>?;
+  if (legs == null || legs.isEmpty) return const [];
+  final rawSteps =
+      (legs.first as Map<String, dynamic>)['steps'] as List<dynamic>?;
+  if (rawSteps == null) return const [];
+  final result = <_NavStep>[];
+  for (final raw in rawSteps) {
+    final step = raw as Map<String, dynamic>;
+    final maneuver = step['maneuver'] as Map<String, dynamic>? ?? const {};
+    final loc = maneuver['location'] as List<dynamic>?;
+    if (loc == null || loc.length < 2) continue;
+    final point = _GeoPoint(
+      (loc[1] as num).toDouble(),
+      (loc[0] as num).toDouble(),
+    );
+    final type = (maneuver['type'] ?? '').toString();
+    final modifier = (maneuver['modifier'] ?? '').toString();
+    final roadName = (step['name'] ?? '').toString().trim();
+    final intoRoad = roadName.isNotEmpty ? ' vào $roadName' : '';
+    final alongRoad = roadName.isNotEmpty ? ' theo $roadName' : '';
+
+    final (String text, IconData icon) = switch (type) {
+      'arrive' => ('Sắp tới $destinationTitle', Icons.flag_rounded),
+      'roundabout' || 'rotary' => (
+          'Vào vòng xuyến$intoRoad',
+          Icons.roundabout_right_rounded
+        ),
+      'depart' => ('Xuất phát$alongRoad', Icons.navigation_rounded),
+      _ => switch (modifier) {
+          'left' || 'sharp left' => ('Rẽ trái$intoRoad', Icons.turn_left_rounded),
+          'slight left' => (
+              'Chếch sang trái$intoRoad',
+              Icons.turn_slight_left_rounded
+            ),
+          'right' || 'sharp right' => (
+              'Rẽ phải$intoRoad',
+              Icons.turn_right_rounded
+            ),
+          'slight right' => (
+              'Chếch sang phải$intoRoad',
+              Icons.turn_slight_right_rounded
+            ),
+          'uturn' => ('Quay đầu$intoRoad', Icons.u_turn_left_rounded),
+          _ => ('Đi thẳng$alongRoad', Icons.straight_rounded),
+        },
+    };
+    result.add(_NavStep(location: point, instruction: text, icon: icon));
+  }
+  return result;
+}
+
 const _osmTileTemplate = String.fromEnvironment(
   'OSM_TILE_URL_TEMPLATE',
-  defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  defaultValue: 'https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
 );
 
 String _osmTileUrl(int z, int x, int y) => _osmTileTemplate
@@ -643,11 +940,6 @@ class _OpenStreetPointPickerState extends State<OpenStreetPointPicker> {
                     ]),
                   ),
                 ),
-                const Positioned(
-                  right: 4,
-                  bottom: 4,
-                  child: Material(child: Text('© OpenStreetMap contributors')),
-                ),
               ],
             );
           }),
@@ -677,16 +969,30 @@ Offset _world(_GeoPoint point, int zoom) {
 class _OpenStreetRoadMap extends StatefulWidget {
   const _OpenStreetRoadMap({
     required this.points,
+    this.traveledPoints = const [],
     required this.pickup,
     required this.delivery,
     required this.origin,
+    this.driverHeadingRadians = 0.0,
+    this.followDriver = false,
+    required this.pickupPinLabel,
+    required this.deliveryPinLabel,
+    required this.showGeofence500m,
+    required this.geofenceSatisfied,
     required this.interactive,
     required this.hasRoadRoute,
   });
   final List<_GeoPoint> points;
+  final List<_GeoPoint> traveledPoints;
   final _GeoPoint? pickup;
   final _GeoPoint? delivery;
   final _GeoPoint? origin;
+  final double driverHeadingRadians;
+  final bool followDriver;
+  final String pickupPinLabel;
+  final String deliveryPinLabel;
+  final bool showGeofence500m;
+  final bool geofenceSatisfied;
   final bool hasRoadRoute;
   final bool interactive;
 
@@ -730,6 +1036,19 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
   int _tileRetry = 0;
   int? _manualZoom;
   Offset? _manualCenter;
+  bool _userDetachedFollow = false;
+  int _scaleStartZoom = 15;
+  Offset? _lastFocalPoint;
+
+  @override
+  void didUpdateWidget(covariant _OpenStreetRoadMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.followDriver && widget.followDriver) {
+      _userDetachedFollow = false;
+      _manualCenter = null;
+      _manualZoom = null;
+    }
+  }
 
   void _zoomBy(int step, int currentZoom, Offset currentCenter) {
     final zoom = (currentZoom + step).clamp(1, 19);
@@ -738,6 +1057,7 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
     setState(() {
       _manualZoom = zoom;
       _manualCenter = currentCenter * scale;
+      _userDetachedFollow = true;
       _tilesUnavailable = false;
     });
   }
@@ -746,10 +1066,34 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
     final worldSize = 256.0 * (1 << zoom);
     setState(() {
       _manualZoom = zoom;
+      _userDetachedFollow = true;
       final center = (_manualCenter ?? visibleCenter) - delta;
       _manualCenter =
           Offset(center.dx % worldSize, center.dy.clamp(0.0, worldSize - 1));
     });
+  }
+
+  void _onScaleStart(ScaleStartDetails details, int zoom) {
+    _scaleStartZoom = zoom;
+    _lastFocalPoint = details.localFocalPoint;
+  }
+
+  void _onScaleUpdate(
+      ScaleUpdateDetails details, int currentZoom, Offset currentCenter) {
+    final focal = details.localFocalPoint;
+    final delta = _lastFocalPoint == null ? Offset.zero : focal - _lastFocalPoint!;
+    _lastFocalPoint = focal;
+    if (delta != Offset.zero) {
+      _pan(delta, currentZoom, currentCenter);
+    }
+    if (details.pointerCount >= 2 && details.scale != 1.0) {
+      final zoomDelta = (math.log(details.scale) / math.ln2).round();
+      final targetZoom = (_scaleStartZoom + zoomDelta).clamp(1, 19);
+      if (targetZoom != currentZoom) {
+        final activeCenter = _manualCenter ?? currentCenter;
+        _zoomBy(targetZoom - currentZoom, currentZoom, activeCenter);
+      }
+    }
   }
 
   void _reportTileFailure(int attempt) {
@@ -795,8 +1139,15 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
           ];
           var zoom = _manualZoom ?? 1;
           final Offset center;
+          final autoFollow = widget.followDriver &&
+              widget.origin != null &&
+              !_userDetachedFollow &&
+              _manualCenter == null;
           if (_manualCenter != null) {
             center = _manualCenter!;
+          } else if (autoFollow) {
+            zoom = _manualZoom ?? 16;
+            center = _world(widget.origin!, zoom);
           } else {
             for (var candidate = 17; candidate >= 1; candidate--) {
               final pixels = bounds.map((p) => _world(p, candidate));
@@ -850,21 +1201,50 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
                     ),
                   ),
               Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onPanUpdate: widget.interactive
-                      ? (details) => _pan(details.delta, zoom, center)
+                child: Listener(
+                  onPointerSignal: widget.interactive
+                      ? (event) {
+                          if (event is PointerScrollEvent &&
+                              event.scrollDelta.dy != 0) {
+                            _zoomBy(
+                              event.scrollDelta.dy < 0 ? 1 : -1,
+                              zoom,
+                              center,
+                            );
+                          }
+                        }
                       : null,
-                  child: CustomPaint(
-                    painter: _RoadRoutePainter(
-                      points: widget.points,
-                      pickup: widget.pickup,
-                      delivery: widget.delivery,
-                      origin: widget.origin,
-                      zoom: zoom,
-                      leftWorld: leftWorld,
-                      topWorld: topWorld,
-                      hasRoadRoute: widget.hasRoadRoute,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onScaleStart: widget.interactive
+                        ? (details) => _onScaleStart(details, zoom)
+                        : null,
+                    onScaleUpdate: widget.interactive
+                        ? (details) => _onScaleUpdate(details, zoom, center)
+                        : null,
+                    onScaleEnd: widget.interactive
+                        ? (_) => _lastFocalPoint = null
+                        : null,
+                    onDoubleTap: widget.interactive
+                        ? () => _zoomBy(1, zoom, center)
+                        : null,
+                    child: CustomPaint(
+                      painter: _RoadRoutePainter(
+                        points: widget.points,
+                        traveledPoints: widget.traveledPoints,
+                        pickup: widget.pickup,
+                        delivery: widget.delivery,
+                        origin: widget.origin,
+                        driverHeadingRadians: widget.driverHeadingRadians,
+                        pickupPinLabel: widget.pickupPinLabel,
+                        deliveryPinLabel: widget.deliveryPinLabel,
+                        showGeofence500m: widget.showGeofence500m,
+                        geofenceSatisfied: widget.geofenceSatisfied,
+                        zoom: zoom,
+                        leftWorld: leftWorld,
+                        topWorld: topWorld,
+                        hasRoadRoute: widget.hasRoadRoute,
+                      ),
                     ),
                   ),
                 ),
@@ -888,9 +1268,25 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
                           onPressed:
                               zoom > 1 ? () => _zoomBy(-1, zoom, center) : null,
                           icon: const Icon(Icons.remove)),
+                      if (widget.origin != null)
+                        IconButton(
+                            tooltip: 'Bám theo vị trí',
+                            onPressed: () => setState(() {
+                                  _userDetachedFollow = false;
+                                  _manualZoom = 16;
+                                  _manualCenter = null;
+                                  _tilesUnavailable = false;
+                                }),
+                            icon: Icon(
+                              Icons.navigation_rounded,
+                              color: autoFollow
+                                  ? AppColors.accent
+                                  : AppColors.textPrimary,
+                            )),
                       IconButton(
                           tooltip: 'Vừa tuyến đường',
                           onPressed: () => setState(() {
+                                _userDetachedFollow = true;
                                 _manualZoom = null;
                                 _manualCenter = null;
                                 _tilesUnavailable = false;
@@ -933,17 +1329,6 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
                     ),
                   )),
                 ),
-              Positioned(
-                right: 6,
-                bottom: 4,
-                child: Container(
-                  color: Colors.white.withValues(alpha: .88),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                  child: const Text('© OpenStreetMap contributors',
-                      style: TextStyle(color: Colors.black87, fontSize: 8)),
-                ),
-              ),
               if (tryVector)
                 Positioned.fill(
                   child: IgnorePointer(
@@ -973,18 +1358,30 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
 class _RoadRoutePainter extends CustomPainter {
   const _RoadRoutePainter({
     required this.points,
+    this.traveledPoints = const [],
     required this.pickup,
     required this.delivery,
     required this.origin,
+    this.driverHeadingRadians = 0.0,
+    required this.pickupPinLabel,
+    required this.deliveryPinLabel,
+    required this.showGeofence500m,
+    required this.geofenceSatisfied,
     required this.zoom,
     required this.leftWorld,
     required this.topWorld,
     required this.hasRoadRoute,
   });
   final List<_GeoPoint> points;
+  final List<_GeoPoint> traveledPoints;
   final _GeoPoint? pickup;
   final _GeoPoint? delivery;
   final _GeoPoint? origin;
+  final double driverHeadingRadians;
+  final String pickupPinLabel;
+  final String deliveryPinLabel;
+  final bool showGeofence500m;
+  final bool geofenceSatisfied;
   final int zoom;
   final double leftWorld;
   final double topWorld;
@@ -1001,44 +1398,267 @@ class _RoadRoutePainter extends CustomPainter {
     return Offset(x, y);
   }
 
+  double _metersToPixels(double meters, double latitude) {
+    final latRad = latitude.clamp(-85.0, 85.0) * math.pi / 180;
+    final metersPerPixel =
+        156543.03392 * math.cos(latRad) / math.pow(2, zoom).toDouble();
+    return meters / metersPerPixel;
+  }
+
+  void _drawFlagPin(
+    Canvas canvas,
+    Offset base, {
+    required Color color,
+    required String label,
+    required bool isDestination,
+  }) {
+    // Ground shadow
+    canvas.drawOval(
+      Rect.fromCenter(center: base.translate(0, 2), width: 18, height: 7),
+      Paint()..color = Colors.black.withValues(alpha: .32),
+    );
+    // Anchor dot
+    canvas.drawCircle(base, 5.5, Paint()..color = Colors.white);
+    canvas.drawCircle(base, 3.6, Paint()..color = color);
+
+    // Flagpole
+    const poleHeight = 34.0;
+    final poleTop = base.translate(0, -poleHeight);
+    canvas.drawLine(
+      base,
+      poleTop,
+      Paint()
+        ..color = Colors.white
+        ..strokeWidth = 4.2
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawLine(
+      base,
+      poleTop,
+      Paint()
+        ..color = const Color(0xFF102A43)
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Pennant / Flag banner
+    final flagPath = Path()
+      ..moveTo(poleTop.dx, poleTop.dy)
+      ..lineTo(poleTop.dx + 26, poleTop.dy + 5)
+      ..lineTo(poleTop.dx + (isDestination ? 20 : 26), poleTop.dy + 11)
+      ..lineTo(poleTop.dx + 26, poleTop.dy + 17)
+      ..lineTo(poleTop.dx, poleTop.dy + 19)
+      ..close();
+    canvas.drawPath(
+      flagPath.shift(const Offset(1, 2)),
+      Paint()..color = Colors.black.withValues(alpha: .28),
+    );
+    canvas.drawPath(flagPath, Paint()..color = color);
+    canvas.drawPath(
+      flagPath,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Pole tip knob
+    canvas.drawCircle(poleTop, 3.0, Paint()..color = Colors.white);
+    canvas.drawCircle(poleTop, 1.8, Paint()..color = color);
+
+    // Pill label above flag
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.4,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final pillRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: poleTop.translate(10, -11),
+        width: textPainter.width + 12,
+        height: textPainter.height + 6,
+      ),
+      const Radius.circular(8),
+    );
+    canvas.drawRRect(
+      pillRect.shift(const Offset(0, 1.5)),
+      Paint()..color = Colors.black.withValues(alpha: .28),
+    );
+    canvas.drawRRect(pillRect, Paint()..color = color);
+    canvas.drawRRect(
+      pillRect,
+      Paint()
+        ..color = Colors.white.withValues(alpha: .9)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+    textPainter.paint(
+      canvas,
+      Offset(
+        pillRect.left + 6,
+        pillRect.top + 3,
+      ),
+    );
+  }
+
+  void _drawDriverMarker(Canvas canvas, Offset center) {
+    // Directional navigation cone + glowing halo (no text label)
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(driverHeadingRadians);
+    final cone = Path()
+      ..moveTo(0, 0)
+      ..lineTo(-16, -34)
+      ..arcToPoint(
+        const Offset(16, -34),
+        radius: const Radius.circular(24),
+      )
+      ..close();
+    canvas.drawPath(
+      cone,
+      Paint()..color = const Color(0xFF146BE8).withValues(alpha: .22),
+    );
+    canvas.restore();
+
+    // Soft pulse ring
+    canvas.drawCircle(
+      center,
+      20,
+      Paint()..color = const Color(0xFF146BE8).withValues(alpha: .18),
+    );
+    // Drop shadow
+    canvas.drawCircle(
+      center.translate(0, 2),
+      14,
+      Paint()..color = Colors.black.withValues(alpha: .28),
+    );
+    // Navigation puck
+    canvas.drawCircle(
+      center,
+      14,
+      Paint()..color = Colors.white,
+    );
+    canvas.drawCircle(
+      center,
+      11,
+      Paint()..color = const Color(0xFF146BE8),
+    );
+    // Rotated direction arrow inside
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(driverHeadingRadians);
+    final arrow = Path()
+      ..moveTo(0, -7.2)
+      ..lineTo(6.2, 5.6)
+      ..lineTo(0, 2.5)
+      ..lineTo(-6.2, 5.6)
+      ..close();
+    canvas.drawPath(arrow, Paint()..color = Colors.white);
+    canvas.restore();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
+    // 500m geofence circle around destination
+    if (showGeofence500m && delivery != null) {
+      final destCenter = _screen(delivery!);
+      final radiusPx =
+          _metersToPixels(500, delivery!.latitude).clamp(22.0, 220.0);
+      final ringColor = geofenceSatisfied ? AppColors.success : AppColors.warning;
+      canvas.drawCircle(
+        destCenter,
+        radiusPx,
+        Paint()..color = ringColor.withValues(alpha: .16),
+      );
+      canvas.drawCircle(
+        destCenter,
+        radiusPx,
+        Paint()
+          ..color = ringColor.withValues(alpha: .78)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0,
+      );
+    }
+
+    // Faint traveled trail behind driver so the shrinking route ahead stands out
+    if (hasRoadRoute && traveledPoints.length >= 2) {
+      final traveledPath = Path();
+      for (var i = 0; i < traveledPoints.length; i++) {
+        final p = _screen(traveledPoints[i]);
+        if (i == 0) {
+          traveledPath.moveTo(p.dx, p.dy);
+        } else {
+          traveledPath.lineTo(p.dx, p.dy);
+        }
+      }
+      canvas.drawPath(
+        traveledPath,
+        Paint()
+          ..color = Colors.blueGrey.withValues(alpha: .32)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+
     final path = Path();
     for (var i = 0; i < points.length; i++) {
       final p = _screen(points[i]);
-      if (i == 0)
+      if (i == 0) {
         path.moveTo(p.dx, p.dy);
-      else
+      } else {
         path.lineTo(p.dx, p.dy);
+      }
     }
-    if (hasRoadRoute)
+    if (hasRoadRoute && points.length >= 2) {
       canvas.drawPath(
           path,
           Paint()
-            ..color = Colors.white.withValues(alpha: .9)
+            ..color = Colors.white.withValues(alpha: .92)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 7
+            ..strokeWidth = 8
             ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round);
-    if (hasRoadRoute)
       canvas.drawPath(
           path,
           Paint()
             ..color = AppColors.accent
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 4
+            ..strokeWidth = 4.5
             ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round);
-    void pin(_GeoPoint? point, Color color) {
-      if (point == null) return;
-      final center = _screen(point);
-      canvas.drawCircle(center, 9, Paint()..color = Colors.white);
-      canvas.drawCircle(center, 6, Paint()..color = color);
     }
 
-    pin(origin, AppColors.gold);
-    pin(pickup, AppColors.accent);
-    pin(delivery, AppColors.success);
+    if (pickup != null) {
+      _drawFlagPin(
+        canvas,
+        _screen(pickup!),
+        color: const Color(0xFF008CA9),
+        label: pickupPinLabel,
+        isDestination: false,
+      );
+    }
+    if (delivery != null) {
+      _drawFlagPin(
+        canvas,
+        _screen(delivery!),
+        color: const Color(0xFF079067),
+        label: deliveryPinLabel,
+        isDestination: true,
+      );
+    }
+    if (origin != null) {
+      _drawDriverMarker(canvas, _screen(origin!));
+    }
   }
 
   @override

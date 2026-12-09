@@ -18,9 +18,14 @@ BoxDecoration _profilePanel({bool identity = false}) => BoxDecoration(
     );
 
 class _ProfileView extends StatelessWidget {
-  const _ProfileView({required this.future, required this.onRefresh});
+  const _ProfileView({
+    required this.future,
+    required this.onRefresh,
+    required this.onLogout,
+  });
   final Future<Map<String, dynamic>> future;
   final VoidCallback onRefresh;
+  final VoidCallback onLogout;
 
   Future<void> _editProfile(
       BuildContext context, Map<String, dynamic> user) async {
@@ -146,13 +151,16 @@ class _ProfileView extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   LayoutBuilder(builder: (context, size) {
+                    final secondaryPanel = role == 'driver'
+                        ? const _DriverWalletPanel()
+                        : _AddressBookPanel();
                     if (size.maxWidth >= 680) {
                       return Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(child: contact),
                             const SizedBox(width: 14),
-                            Expanded(child: _AddressBookPanel()),
+                            Expanded(child: secondaryPanel),
                           ]);
                     }
                     return Column(
@@ -160,13 +168,776 @@ class _ProfileView extends StatelessWidget {
                         children: [
                           contact,
                           const SizedBox(height: 14),
-                          _AddressBookPanel(),
+                          secondaryPanel,
                         ]);
                   }),
+                  const SizedBox(height: 18),
+                  OutlinedButton.icon(
+                    onPressed: onLogout,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.error,
+                      side: BorderSide(
+                          color: AppColors.error.withValues(alpha: .5)),
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                    ),
+                    icon: const Icon(Icons.logout_rounded, size: 18),
+                    label: const Text(
+                      'Đăng xuất tài khoản',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
                 ]);
           },
         ),
       );
+}
+
+class _DriverWalletPanel extends StatefulWidget {
+  const _DriverWalletPanel();
+
+  @override
+  State<_DriverWalletPanel> createState() => _DriverWalletPanelState();
+}
+
+class _DriverWalletPanelState extends State<_DriverWalletPanel> {
+  final _auth = AuthService();
+  late Future<Map<String, dynamic>> _wallet = _auth.getWallet();
+  late Future<List<dynamic>> _banks = _auth.driverBankAccounts();
+  late Future<List<dynamic>> _withdrawals = _auth.driverWithdrawals();
+
+  void _reload() => setState(() {
+        _wallet = _auth.getWallet();
+        _banks = _auth.driverBankAccounts();
+        _withdrawals = _auth.driverWithdrawals();
+      });
+
+  String _formatVnd(double amount) {
+    final s = amount.toStringAsFixed(0);
+    return '${s.replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ';
+  }
+
+  Future<void> _showAddBankDialog() async {
+    const popularBanks = [
+      'Vietcombank',
+      'Techcombank',
+      'MB Bank',
+      'BIDV',
+      'VietinBank',
+      'Agribank',
+      'ACB',
+      'VPBank',
+      'TPBank',
+      'Sacombank',
+      'Ngân hàng khác',
+    ];
+    var selectedBank = popularBanks.first;
+    final customBankCtrl = TextEditingController();
+    final numberCtrl = TextEditingController();
+    final holderCtrl = TextEditingController();
+    var saving = false;
+    String? error;
+
+    final added = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.surfaceCard,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Text(
+            'Thêm tài khoản ngân hàng',
+            style: GoogleFonts.inter(
+              color: AppColors.textPrimary,
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<String>(
+                    value: selectedBank,
+                    dropdownColor: AppColors.surfaceElevated,
+                    decoration: const InputDecoration(
+                      labelText: 'Ngân hàng',
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final b in popularBanks)
+                        DropdownMenuItem(value: b, child: Text(b)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => selectedBank = v);
+                    },
+                  ),
+                  if (selectedBank == 'Ngân hàng khác') ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: customBankCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Tên ngân hàng',
+                        hintText: 'VD: SHB, HDBank, OCB...',
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: numberCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Số tài khoản',
+                      hintText: 'Nhập số tài khoản nhận tiền',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: holderCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      labelText: 'Tên chủ tài khoản',
+                      hintText: 'VD: NGUYEN VAN A',
+                      isDense: true,
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(error!,
+                        style: const TextStyle(
+                            color: AppColors.error, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogCtx, false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final bankName = selectedBank == 'Ngân hàng khác'
+                          ? customBankCtrl.text.trim()
+                          : selectedBank;
+                      final accNum = numberCtrl.text.trim();
+                      final holder = holderCtrl.text.trim();
+                      if (bankName.length < 2 ||
+                          accNum.length < 6 ||
+                          holder.length < 2) {
+                        setDialogState(() => error =
+                            'Vui lòng nhập đủ tên ngân hàng, số tài khoản (≥6 số) và chủ tài khoản.');
+                        return;
+                      }
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      try {
+                        await _auth.addDriverBankAccount(
+                          bankName: bankName,
+                          accountNumber: accNum,
+                          accountHolder: holder,
+                        );
+                        if (dialogCtx.mounted) Navigator.pop(dialogCtx, true);
+                      } on AuthException catch (e) {
+                        setDialogState(() {
+                          saving = false;
+                          error = e.message;
+                        });
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Lưu ngân hàng'),
+            ),
+          ],
+        ),
+      ),
+    );
+    customBankCtrl.dispose();
+    numberCtrl.dispose();
+    holderCtrl.dispose();
+    if (added == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Đã thêm tài khoản ngân hàng.')),
+      );
+      _reload();
+    }
+  }
+
+  Future<void> _showWithdrawDialog(
+      double balance, List<Map<String, dynamic>> banks) async {
+    if (banks.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Vui lòng thêm tài khoản ngân hàng trước khi rút tiền.')),
+      );
+      await _showAddBankDialog();
+      return;
+    }
+    if (balance < 10000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Số dư tối thiểu để yêu cầu rút tiền là 10.000 đ.')),
+      );
+      return;
+    }
+    var selectedBankId = (banks.first['id'] as num).toInt();
+    final amountCtrl = TextEditingController(text: balance.toStringAsFixed(0));
+    var submitting = false;
+    String? error;
+
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.surfaceCard,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Text(
+            'Yêu cầu rút tiền',
+            style: GoogleFonts.inter(
+              color: AppColors.textPrimary,
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Số dư khả dụng: ${_formatVnd(balance)}',
+                    style: GoogleFonts.inter(
+                      color: AppColors.success,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    value: selectedBankId,
+                    dropdownColor: AppColors.surfaceElevated,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Tài khoản nhận tiền',
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final b in banks)
+                        DropdownMenuItem(
+                          value: (b['id'] as num).toInt(),
+                          child: Text(
+                            '${b['bankName']} · ${b['accountNumber']}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => selectedBankId = v);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Số tiền muốn rút (VNĐ)',
+                      hintText: 'Tối thiểu 10.000 đ',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ActionChip(
+                        label: const Text('50% số dư'),
+                        onPressed: () {
+                          final half = (balance * 0.5).floor();
+                          if (half >= 10000) {
+                            amountCtrl.text = '$half';
+                          }
+                        },
+                      ),
+                      ActionChip(
+                        label: const Text('Rút toàn bộ'),
+                        onPressed: () {
+                          amountCtrl.text = '${balance.floor()}';
+                        },
+                      ),
+                    ],
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(error!,
+                        style: const TextStyle(
+                            color: AppColors.error, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed:
+                  submitting ? null : () => Navigator.pop(dialogCtx, false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton.icon(
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final amount = double.tryParse(
+                              amountCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ??
+                          0;
+                      if (amount < 10000 || amount > balance) {
+                        setDialogState(() => error =
+                            'Số tiền phải từ 10.000 đ đến ${_formatVnd(balance)}.');
+                        return;
+                      }
+                      setDialogState(() {
+                        submitting = true;
+                        error = null;
+                      });
+                      try {
+                        await _auth.requestDriverWithdrawal(
+                          bankAccountId: selectedBankId,
+                          amount: amount,
+                        );
+                        if (dialogCtx.mounted) Navigator.pop(dialogCtx, true);
+                      } on AuthException catch (e) {
+                        setDialogState(() {
+                          submitting = false;
+                          error = e.message;
+                        });
+                      }
+                    },
+              icon: submitting
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send_rounded, size: 16),
+              label: const Text('Gửi yêu cầu'),
+            ),
+          ],
+        ),
+      ),
+    );
+    amountCtrl.dispose();
+    if (sent == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Đã gửi yêu cầu rút tiền! Quản trị viên sẽ kiểm tra và duyệt.'),
+        ),
+      );
+      _reload();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: _profilePanel(),
+      child: FutureBuilder<Map<String, dynamic>>(
+        future: _wallet,
+        builder: (context, snapshot) {
+          final wallet = snapshot.data;
+          final balance = (wallet?['balance'] as num?)?.toDouble() ?? 0.0;
+          final transactions =
+              (wallet?['transactions'] as List?)?.cast<Map<String, dynamic>>() ??
+                  const [];
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Ví điện tử & Rút tiền',
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Làm mới ví',
+                    onPressed: _reload,
+                    icon: const Icon(Icons.refresh_rounded,
+                        color: AppColors.accent, size: 20),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (snapshot.connectionState == ConnectionState.waiting)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: CircularProgressIndicator(color: AppColors.accent),
+                  ),
+                )
+              else if (snapshot.hasError)
+                TextButton.icon(
+                  onPressed: _reload,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Không tải được ví. Thử lại'),
+                )
+              else ...[
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.account_balance_wallet_rounded,
+                              color: Colors.white, size: 22),
+                          SizedBox(width: 8),
+                          Text(
+                            'Số dư hiện tại',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _formatVnd(balance),
+                        style: GoogleFonts.inter(
+                          color: Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // ── Tài khoản ngân hàng & nút Rút tiền ───
+                FutureBuilder<List<dynamic>>(
+                  future: _banks,
+                  builder: (context, bankSnap) {
+                    final banks = (bankSnap.data ?? [])
+                        .whereType<Map<String, dynamic>>()
+                        .toList();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: () =>
+                                    _showWithdrawDialog(balance, banks),
+                                icon: const Icon(Icons.account_balance_rounded,
+                                    size: 17),
+                                label: const Text('Yêu cầu rút tiền'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: _showAddBankDialog,
+                              icon: const Icon(Icons.add_card_rounded, size: 17),
+                              label: const Text('Thêm NH'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Tài khoản ngân hàng',
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        if (banks.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 6),
+                            child: Text(
+                              'Chưa liên kết ngân hàng. Bấm "Thêm NH" để nhận tiền rút.',
+                              style: TextStyle(
+                                color: AppColors.textMuted,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          )
+                        else
+                          ...banks.map((b) => Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 9),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: _profileOutline),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.account_balance_outlined,
+                                        color: AppColors.accent, size: 20),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${b['bankName']} · ${b['accountNumber']}',
+                                            style: const TextStyle(
+                                              color: AppColors.textPrimary,
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          Text(
+                                            b['accountHolder']?.toString() ?? '',
+                                            style: const TextStyle(
+                                              color: AppColors.textSecondary,
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Xóa tài khoản',
+                                      onPressed: () async {
+                                        try {
+                                          await _auth.deleteDriverBankAccount(
+                                              (b['id'] as num).toInt());
+                                          _reload();
+                                        } on AuthException catch (e) {
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(SnackBar(
+                                                    content: Text(e.message)));
+                                          }
+                                        }
+                                      },
+                                      icon: const Icon(Icons.delete_outline,
+                                          size: 18, color: AppColors.error),
+                                    ),
+                                  ],
+                                ),
+                              )),
+                      ],
+                    );
+                  },
+                ),
+
+                // ── Yêu cầu rút tiền đã gửi ──────────────
+                FutureBuilder<List<dynamic>>(
+                  future: _withdrawals,
+                  builder: (context, wSnap) {
+                    final items = (wSnap.data ?? [])
+                        .whereType<Map<String, dynamic>>()
+                        .toList();
+                    if (items.isEmpty) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Yêu cầu rút tiền',
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        ...items.take(8).map((w) {
+                          final status = (w['status'] ?? 'pending').toString();
+                          final amount =
+                              (w['amount'] as num?)?.toDouble() ?? 0.0;
+                          final (label, color) = switch (status) {
+                            'approved' => ('Đã duyệt', AppColors.success),
+                            'rejected' => ('Từ chối', AppColors.error),
+                            _ => ('Chờ duyệt', AppColors.warning),
+                          };
+                          final note = w['adminNote']?.toString().trim() ?? '';
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(11),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceElevated,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: _profileOutline),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${w['bankName']} · ${w['accountNumber']}',
+                                        style: const TextStyle(
+                                          color: AppColors.textPrimary,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      _formatVnd(amount),
+                                      style: GoogleFonts.inter(
+                                        color: AppColors.gold,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    StatusBadge(
+                                      label: label,
+                                      color: color,
+                                      small: true,
+                                    ),
+                                    if (note.isNotEmpty) ...[
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          note,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: AppColors.textSecondary,
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      ],
+                    );
+                  },
+                ),
+
+                const SizedBox(height: 14),
+                const Text(
+                  'Lịch sử giao dịch',
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (transactions.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      'Chưa có giao dịch nào.',
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 13,
+                      ),
+                    ),
+                  )
+                else
+                  ...transactions.map((tx) {
+                    final type = (tx['type'] ?? '').toString();
+                    final amount = (tx['amount'] as num?)?.toDouble() ?? 0.0;
+                    final desc = (tx['description']?.toString() ?? '')
+                        .replaceAll(
+                            RegExp(r'\s*\(đã trừ \d+% chiết khấu\)'), '');
+                    final isPositive = type != 'payment' && type != 'withdraw';
+                    final color =
+                        isPositive ? AppColors.success : AppColors.error;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _profileOutline),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isPositive
+                                ? Icons.add_circle_rounded
+                                : Icons.remove_circle_rounded,
+                            color: color,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              desc.isEmpty ? 'Giao dịch ví' : desc,
+                              style: const TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${isPositive ? '+' : '-'}${_formatVnd(amount)}',
+                            style: GoogleFonts.inter(
+                              color: color,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
 
 class _ProfileInfoRow extends StatelessWidget {

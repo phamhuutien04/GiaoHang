@@ -307,13 +307,99 @@ class AuthService {
         data: {'reason': reason});
   }
 
+  Future<Map<String, dynamic>> submitOrderReview({
+    required int orderId,
+    required int rating,
+    String? comment,
+  }) async =>
+      _request('POST', '/orders/$orderId/review', data: {
+        'rating': rating,
+        if (comment != null && comment.trim().isNotEmpty)
+          'comment': comment.trim(),
+      });
+
   Future<void> cancelCustomerOrder(int orderId, String reason) async {
     await _request('PATCH', '/orders/$orderId/cancel',
         data: {'reason': reason});
   }
 
-  Future<Map<String, dynamic>> advanceDriverOrder(int orderId) async =>
-      _request('POST', '/driver/orders/$orderId/status');
+  static String? resolveMediaUrl(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    final apiUri = Uri.parse(apiBaseUrl);
+    final origin =
+        '${apiUri.scheme}://${apiUri.host}${apiUri.hasPort ? ':${apiUri.port}' : ''}';
+    if (trimmed.startsWith('/')) return '$origin$trimmed';
+    return '$origin/$trimmed';
+  }
+
+  Future<Map<String, dynamic>> advanceDriverOrder(
+    int orderId, {
+    String? proofImageBase64,
+    String? note,
+  }) async {
+    final payload = <String, dynamic>{};
+    if (proofImageBase64 != null && proofImageBase64.isNotEmpty) {
+      payload['proofImageBase64'] = proofImageBase64;
+    }
+    if (note != null && note.trim().isNotEmpty) {
+      payload['note'] = note.trim();
+    }
+    return _request(
+      'POST',
+      '/driver/orders/$orderId/status',
+      data: payload.isEmpty ? null : payload,
+    );
+  }
+
+  Future<List<dynamic>> driverBankAccounts() async =>
+      (await _request('GET', '/driver/bank-accounts'))['accounts']
+          as List<dynamic>;
+
+  Future<Map<String, dynamic>> addDriverBankAccount({
+    required String bankName,
+    required String accountNumber,
+    required String accountHolder,
+  }) async =>
+      _request('POST', '/driver/bank-accounts', data: {
+        'bankName': bankName.trim(),
+        'accountNumber': accountNumber.trim(),
+        'accountHolder': accountHolder.trim(),
+      });
+
+  Future<void> deleteDriverBankAccount(int id) async {
+    await _request('DELETE', '/driver/bank-accounts/$id');
+  }
+
+  Future<List<dynamic>> driverWithdrawals() async =>
+      (await _request('GET', '/driver/withdrawals'))['withdrawals']
+          as List<dynamic>;
+
+  Future<Map<String, dynamic>> requestDriverWithdrawal({
+    required int bankAccountId,
+    required double amount,
+  }) async =>
+      _request('POST', '/driver/withdrawals', data: {
+        'bankAccountId': bankAccountId,
+        'amount': amount.round(),
+      });
+
+  Future<List<dynamic>> adminWithdrawals() async =>
+      (await _request('GET', '/admin/withdrawals'))['withdrawals']
+          as List<dynamic>;
+
+  Future<Map<String, dynamic>> reviewAdminWithdrawal(
+    int id,
+    String status,
+    String reviewNote,
+  ) async =>
+      _request('PATCH', '/admin/withdrawals/$id/review', data: {
+        'status': status,
+        'reviewNote': reviewNote,
+      });
 
   Future<Map<String, dynamic>> registerBusiness(
           Map<String, dynamic> business) async =>

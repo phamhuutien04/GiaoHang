@@ -1,28 +1,302 @@
 part of '../dashboard_screen.dart';
 
 class _DriverMapView extends StatefulWidget {
-  const _DriverMapView(
-      {super.key, required this.initialTripId, required this.onOpenOrders});
+  const _DriverMapView({
+    super.key,
+    required this.initialTripId,
+    required this.onOpenOrders,
+    required this.onDelivered,
+  });
 
   final int? initialTripId;
   final VoidCallback onOpenOrders;
+  final VoidCallback onDelivered;
 
   @override
   State<_DriverMapView> createState() => _DriverMapViewState();
 }
 
 class _DriverMapViewState extends State<_DriverMapView> {
+  static const double _arrivalRadiusMeters = 500.0;
+
   final _auth = AuthService();
   late Future<List<dynamic>> _activity = _auth.driverActivity();
   late int? _selectedTripId = widget.initialTripId;
   ({double latitude, double longitude})? _position;
+  ({double latitude, double longitude})? _simPosition;
+  List<MapCoordinates> _routePoints = const [];
+  Timer? _simTimer;
+  Timer? _liveGpsTimer;
+  double _simProgress = 0;
+  int _simSyncTick = 0;
   bool _loadingPosition = false;
-  bool? _pickupOverride;
+  bool _liveNavigating = false;
+  bool _advancing = false;
+  String? _driverName;
+
+  bool get _isSimulating => _simTimer != null;
+
+  @override
+  void dispose() {
+    _simTimer?.cancel();
+    _liveGpsTimer?.cancel();
+    super.dispose();
+  }
+
+  void _stopLiveNavigation() {
+    _liveGpsTimer?.cancel();
+    _liveGpsTimer = null;
+    _liveNavigating = false;
+  }
+
+  Future<void> _toggleLiveNavigation() async {
+    if (_liveNavigating) {
+      setState(_stopLiveNavigation);
+      return;
+    }
+    setState(() {
+      _stopSimulation(reset: true);
+      _liveNavigating = true;
+    });
+    final ok = await _pollRealGps(showError: true);
+    if (!mounted) return;
+    if (!ok) {
+      setState(_stopLiveNavigation);
+      return;
+    }
+    _liveGpsTimer?.cancel();
+    _liveGpsTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!mounted || !_liveNavigating) return;
+      _pollRealGps(showError: false);
+    });
+  }
+
+  Future<bool> _pollRealGps({required bool showError}) async {
+    try {
+      final location = await getCurrentBrowserLocation();
+      final lat = _tripCoordinate(location['latitude'], 90);
+      final lon = _tripCoordinate(location['longitude'], 180);
+      if (lat == null || lon == null) return false;
+      if (mounted) {
+        setState(() {
+          _position = (latitude: lat, longitude: lon);
+        });
+      }
+      _auth
+          .updateDriverLocation(lat, lon, location['accuracy'] ?? 0)
+          .catchError((_) {});
+      return true;
+    } catch (_) {
+      if (showError && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Không lấy được GPS thật. Hãy bật quyền vị trí hoặc dùng "Giả lập di chuyển".',
+            ),
+          ),
+        );
+      }
+      return false;
+    }
+  }
+
+  void _stopSimulation({bool reset = false}) {
+    _simTimer?.cancel();
+    _simTimer = null;
+    if (reset) {
+      _simPosition = null;
+      _simProgress = 0;
+      _routePoints = const [];
+    }
+  }
+
+  MapCoordinates _interpolatePath(List<MapCoordinates> path, double t) {
+    if (path.length == 1) return path.first;
+    final clamped = t.clamp(0.0, 1.0);
+    final segments = <double>[];
+    var total = 0.0;
+    for (var i = 0; i < path.length - 1; i++) {
+      final d = routeDistanceMeters(
+        path[i].latitude,
+        path[i].longitude,
+        path[i + 1].latitude,
+        path[i + 1].longitude,
+      );
+      segments.add(d);
+      total += d;
+    }
+    if (total <= 0) return path.last;
+    var target = total * clamped;
+    for (var i = 0; i < segments.length; i++) {
+      final seg = segments[i];
+      if (target <= seg || i == segments.length - 1) {
+        final ratio = seg <= 0 ? 1.0 : (target / seg).clamp(0.0, 1.0);
+        return (
+          latitude: path[i].latitude +
+              (path[i + 1].latitude - path[i].latitude) * ratio,
+          longitude: path[i].longitude +
+              (path[i + 1].longitude - path[i].longitude) * ratio,
+        );
+      }
+      target -= seg;
+    }
+    return path.last;
+  }
+
+  void _toggleSimulation(MapCoordinates start, MapCoordinates end) {
+    if (_isSimulating) {
+      setState(() => _stopSimulation());
+      return;
+    }
+    _stopLiveNavigation();
+    final path = _routePoints.length >= 2 ? _routePoints : [start, end];
+    if (_simProgress >= 1.0) {
+      _simProgress = 0;
+    }
+    setState(() {
+      _simPosition = _interpolatePath(path, _simProgress);
+    });
+    _simTimer = Timer.periodic(const Duration(milliseconds: 130), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final nextProgress = (_simProgress + 0.0075).clamp(0.0, 1.0);
+      final nextPos = _interpolatePath(path, nextProgress);
+      _simSyncTick++;
+      if (_simSyncTick % 15 == 0 || nextProgress >= 1.0) {
+        _auth
+            .updateDriverLocation(nextPos.latitude, nextPos.longitude, 5)
+            .catchError((_) {});
+      }
+      setState(() {
+        _simProgress = nextProgress;
+        _simPosition = nextPos;
+        if (_simProgress >= 1.0) {
+          timer.cancel();
+          _simTimer = null;
+        }
+      });
+    });
+  }
+
+  Future<void> _openGoogleMaps({
+    required double? destLat,
+    required double? destLon,
+    required String address,
+    MapCoordinates? origin,
+  }) async {
+    final destination = (destLat != null && destLon != null)
+        ? '$destLat,$destLon'
+        : address.trim();
+    if (destination.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Chưa có địa chỉ hoặc tọa độ điểm đến.')),
+        );
+      }
+      return;
+    }
+    final params = <String, String>{
+      'api': '1',
+      'destination': destination,
+      'travelmode': 'driving',
+      if (origin != null) 'origin': '${origin.latitude},${origin.longitude}',
+    };
+    final uri = Uri.https('www.google.com', '/maps/dir/', params);
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Không mở được Google Maps.')),
+      );
+    }
+  }
+
+  String _formatDistance(double meters) {
+    if (meters < 1000) return '${meters.round()} m';
+    return '${(meters / 1000).toStringAsFixed(1)} km';
+  }
+
+  Future<void> _advanceTrip(Map<String, dynamic> trip) async {
+    if (_advancing) return;
+    final id = (trip['id'] as num).toInt();
+    final status = trip['currentStatus']?.toString() ?? '';
+    String? proofImageBase64;
+    String? note;
+    if (status == 'pickup_in_progress' || status == 'delivery_in_progress') {
+      final isPickup = status == 'pickup_in_progress';
+      final pos = _simPosition ?? _position;
+      final fallbackLat = _tripCoordinate(
+          trip[isPickup ? 'pickupLatitude' : 'deliveryLatitude'], 90);
+      final fallbackLon = _tripCoordinate(
+          trip[isPickup ? 'pickupLongitude' : 'deliveryLongitude'], 180);
+      final result = await showProofPhotoDialog(
+        context,
+        isPickup: isPickup,
+        orderCode: trip['orderCode']?.toString(),
+        driverName: _driverName,
+        address: trip[isPickup ? 'pickupAddress' : 'deliveryAddress']?.toString(),
+        latitude: pos?.latitude ?? fallbackLat,
+        longitude: pos?.longitude ?? fallbackLon,
+      );
+      if (result == null || !mounted) return;
+      proofImageBase64 = result.base64DataUrl;
+      note = result.note;
+    }
+    setState(() => _advancing = true);
+    try {
+      final res = await _auth.advanceDriverOrder(
+        id,
+        proofImageBase64: proofImageBase64,
+        note: note,
+      );
+      if (!mounted) return;
+      final nextStatus = res['currentStatus']?.toString() ?? '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(
+                res['message']?.toString() ?? 'Đã cập nhật trạng thái.')),
+      );
+      if (nextStatus == 'delivered') {
+        _stopSimulation(reset: true);
+        _stopLiveNavigation();
+        widget.onDelivered();
+        return;
+      }
+      setState(() {
+        if (nextStatus == 'picked_up' ||
+            nextStatus == 'delivery_in_progress') {
+          _stopSimulation(reset: true);
+        }
+        _activity = _auth.driverActivity();
+      });
+    } on AuthException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _advancing = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _locate();
+    _loadDriverName();
+  }
+
+  Future<void> _loadDriverName() async {
+    try {
+      final profile = await _auth.driverProfile();
+      final name = profile['fullName']?.toString().trim();
+      if (mounted && name != null && name.isNotEmpty) {
+        setState(() => _driverName = name);
+      }
+    } catch (_) {
+      // Optional metadata for watermark.
+    }
   }
 
   Future<void> _locate() async {
@@ -109,31 +383,99 @@ class _DriverMapViewState extends State<_DriverMapView> {
             orElse: () => trips.first,
           );
           final id = (trip['id'] as num).toInt();
-          final goingToPickup = _pickupOverride ??
-              const {'driver_accepted', 'pickup_in_progress'}
-                  .contains(trip['currentStatus']);
+          final currentStatus = trip['currentStatus']?.toString() ?? '';
+          final goingToPickup = const {'driver_accepted', 'pickup_in_progress'}
+              .contains(currentStatus);
           final endpoint = goingToPickup ? 'pickup' : 'delivery';
           final endpointLabel =
               goingToPickup ? 'Điểm lấy hàng' : 'Điểm giao hàng';
           final latitude = _tripCoordinate(trip['${endpoint}Latitude'], 90);
           final longitude = _tripCoordinate(trip['${endpoint}Longitude'], 180);
+          final orderPickupLat = _tripCoordinate(trip['pickupLatitude'], 90);
+          final orderPickupLon = _tripCoordinate(trip['pickupLongitude'], 180);
           final address = trip['${endpoint}Address']?.toString() ?? '';
           final position = _position;
+          final fallbackOriginLat =
+              !goingToPickup && position == null ? orderPickupLat : null;
+          final fallbackOriginLon =
+              !goingToPickup && position == null ? orderPickupLon : null;
+          final startLat = position?.latitude ?? fallbackOriginLat;
+          final startLon = position?.longitude ?? fallbackOriginLon;
           final hasDestination = latitude != null && longitude != null;
-          final nearby = position != null &&
+          final MapCoordinates? simStart = startLat != null && startLon != null
+              ? (latitude: startLat, longitude: startLon)
+              : (hasDestination
+                  ? (
+                      latitude: latitude - 0.012,
+                      longitude: longitude - 0.010,
+                    )
+                  : null);
+          final MapCoordinates? destPoint = hasDestination
+              ? (latitude: latitude, longitude: longitude)
+              : null;
+          final effectiveDriverPos = _simPosition ??
+              position ??
+              (!goingToPickup && orderPickupLat != null && orderPickupLon != null
+                  ? (latitude: orderPickupLat, longitude: orderPickupLon)
+                  : null);
+          final distanceToTargetMeters =
+              effectiveDriverPos != null && hasDestination
+                  ? routeDistanceMeters(
+                      effectiveDriverPos.latitude,
+                      effectiveDriverPos.longitude,
+                      latitude,
+                      longitude,
+                    )
+                  : null;
+          final requires500m = currentStatus == 'driver_accepted' ||
+              currentStatus == 'pickup_in_progress' ||
+              currentStatus == 'delivery_in_progress';
+          final within500m = distanceToTargetMeters != null &&
+              distanceToTargetMeters <= _arrivalRadiusMeters;
+          final canAdvance = !requires500m || within500m;
+          final nearby = startLat != null &&
+              startLon != null &&
               hasDestination &&
-              routeDistanceMeters(position.latitude, position.longitude,
-                      latitude, longitude) <=
+              routeDistanceMeters(startLat, startLon, latitude, longitude) <=
                   minimumRouteDistanceMeters;
+          final stepMeta = switch (currentStatus) {
+            'driver_accepted' => (
+                step: 'Bước 1/4 · Đang đến điểm lấy',
+                label: 'Xác nhận đã đến điểm lấy',
+                icon: Icons.where_to_vote_rounded,
+                color: AppColors.accent,
+              ),
+            'pickup_in_progress' => (
+                step: 'Bước 2/4 · Đã đến điểm lấy',
+                label: 'Chụp minh chứng & Lấy hàng',
+                icon: Icons.camera_alt_rounded,
+                color: AppColors.warning,
+              ),
+            'picked_up' => (
+                step: 'Bước 3/4 · Đã lấy hàng',
+                label: 'Bắt đầu đi giao hàng',
+                icon: Icons.local_shipping_rounded,
+                color: AppColors.accent,
+              ),
+            'delivery_in_progress' => (
+                step: 'Bước 4/4 · Đang đến điểm giao',
+                label: 'Chụp minh chứng & Giao thành công',
+                icon: Icons.verified_rounded,
+                color: AppColors.success,
+              ),
+            _ => null,
+          };
           final info = !hasDestination
               ? '$endpointLabel chưa có tọa độ.'
-              : nearby
-                  ? 'Bạn đã ở gần ${endpointLabel.toLowerCase()}.'
-                  : _loadingPosition
-                      ? 'Đang lấy GPS…'
-                      : position == null
-                          ? 'Chưa có GPS. Hãy bật quyền vị trí và thử lại.'
-                          : null;
+              : _loadingPosition
+                  ? 'Đang lấy GPS…'
+                  : distanceToTargetMeters != null
+                      ? (within500m
+                          ? 'Đã vào phạm vi 500m (${_formatDistance(distanceToTargetMeters)}) · Có thể xác nhận / chụp minh chứng.'
+                          : 'Còn ${_formatDistance(distanceToTargetMeters)} tới ${endpointLabel.toLowerCase()} · Vào trong 500m mới mở nút xác nhận.')
+                      : (goingToPickup
+                          ? 'Chưa có GPS. Bật quyền vị trí hoặc bấm "Giả lập chạy" để di chuyển tới điểm lấy.'
+                          : 'Chưa có GPS — bấm "Giả lập chạy" để mô phỏng giao hàng.');
 
           return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -186,57 +528,243 @@ class _DriverMapViewState extends State<_DriverMapView> {
                       ],
                       onChanged: (value) => setState(() {
                         _selectedTripId = value;
-                        _pickupOverride = null;
+                        _stopSimulation(reset: true);
                       }),
                     ),
                   ),
-                ColoredBox(
-                  color: AppColors.surfaceCard,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Wrap(spacing: 8, children: [
-                      ChoiceChip(
-                        label: const Text('Điểm lấy'),
-                        selected: goingToPickup,
-                        onSelected: (_) =>
-                            setState(() => _pickupOverride = true),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: DeliveryRouteCard(
+                          key: ValueKey((id, endpoint, currentStatus)),
+                          pickupTitle: position != null
+                              ? 'Vị trí shipper'
+                              : 'Điểm lấy hàng',
+                          pickupAddress: '',
+                          deliveryTitle: endpointLabel,
+                          deliveryAddress: address,
+                          status: currentStatus,
+                          navigationPreview: true,
+                          fillViewport: true,
+                          pickupPinLabel:
+                              goingToPickup ? 'XUẤT PHÁT' : 'ĐIỂM LẤY',
+                          deliveryPinLabel:
+                              goingToPickup ? 'ĐIỂM LẤY' : 'ĐIỂM GIAO',
+                          pickupLatitude: nearby || !hasDestination
+                              ? null
+                              : (startLat ?? simStart?.latitude),
+                          pickupLongitude: nearby || !hasDestination
+                              ? null
+                              : (startLon ?? simStart?.longitude),
+                          deliveryLatitude: latitude,
+                          deliveryLongitude: longitude,
+                          driverLatitude: effectiveDriverPos?.latitude,
+                          driverLongitude: effectiveDriverPos?.longitude,
+                          followDriver: _liveNavigating || _isSimulating,
+                          showGeofence500m: requires500m && hasDestination,
+                          geofenceSatisfied: within500m,
+                          onRouteLoaded: (pts) {
+                            _routePoints = pts;
+                          },
+                        ),
                       ),
-                      ChoiceChip(
-                        label: const Text('Điểm giao'),
-                        selected: !goingToPickup,
-                        onSelected: (_) =>
-                            setState(() => _pickupOverride = false),
+                      Positioned(
+                        left: 12,
+                        bottom: 14,
+                        child: Tooltip(
+                          message: 'Mở bằng Google Maps',
+                          child: Material(
+                            color: Colors.white,
+                            elevation: 4,
+                            borderRadius: BorderRadius.circular(14),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => _openGoogleMaps(
+                                destLat: latitude,
+                                destLon: longitude,
+                                address: address,
+                                origin: effectiveDriverPos,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(7),
+                                child: Image.asset(
+                                  'assets/images/google_maps_logo.png',
+                                  width: 32,
+                                  height: 32,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ]),
+                    ],
                   ),
                 ),
-                Expanded(
-                    child: DeliveryRouteCard(
-                  key: ValueKey((id, endpoint)),
-                  pickupTitle: 'Vị trí shipper',
-                  pickupAddress: '',
-                  deliveryTitle: endpointLabel,
-                  deliveryAddress: address,
-                  status: trip['currentStatus'].toString(),
-                  navigationPreview: true,
-                  fillViewport: true,
-                  pickupLatitude:
-                      nearby || !hasDestination ? null : position?.latitude,
-                  pickupLongitude:
-                      nearby || !hasDestination ? null : position?.longitude,
-                  deliveryLatitude: latitude,
-                  deliveryLongitude: longitude,
-                )),
                 if (info != null)
                   ColoredBox(
                       color: AppColors.surfaceCard,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 9),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                         child: Text(info,
                             style: const TextStyle(
                                 color: AppColors.textSecondary, fontSize: 12)),
                       )),
+                if (stepMeta != null)
+                  Material(
+                    color: AppColors.surfaceCard,
+                    elevation: 6,
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: stepMeta.color,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    stepMeta.step,
+                                    style: GoogleFonts.inter(
+                                      color: AppColors.textPrimary,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            if (simStart != null &&
+                                destPoint != null &&
+                                requires500m) ...[
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      onPressed: _toggleLiveNavigation,
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: _liveNavigating
+                                            ? AppColors.error
+                                            : AppColors.accent,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 10),
+                                      ),
+                                      icon: Icon(
+                                        _liveNavigating
+                                            ? Icons.stop_circle_outlined
+                                            : Icons.navigation_rounded,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        _liveNavigating
+                                            ? 'Dừng hành trình'
+                                            : 'Bắt đầu hành trình',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.inter(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: () =>
+                                          _toggleSimulation(simStart, destPoint),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 10),
+                                      ),
+                                      icon: Icon(
+                                        _isSimulating
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded,
+                                        size: 18,
+                                        color: AppColors.gold,
+                                      ),
+                                      label: Text(
+                                        _isSimulating
+                                            ? 'Tạm dừng'
+                                            : 'Giả lập di chuyển',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.inter(
+                                          color: AppColors.gold,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (_simPosition != null) ...[
+                                    const SizedBox(width: 4),
+                                    IconButton(
+                                      tooltip: 'Đặt lại giả lập',
+                                      onPressed: () => setState(() {
+                                        _stopSimulation(reset: true);
+                                      }),
+                                      icon: const Icon(Icons.replay_rounded,
+                                          size: 20,
+                                          color: AppColors.textSecondary),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                            FilledButton.icon(
+                              onPressed: (_advancing || !canAdvance)
+                                  ? null
+                                  : () => _advanceTrip(trip),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: stepMeta.color,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 13),
+                              ),
+                              icon: _advancing
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Icon(canAdvance
+                                      ? stepMeta.icon
+                                      : Icons.lock_clock_rounded),
+                              label: Text(
+                                canAdvance
+                                    ? stepMeta.label
+                                    : (distanceToTargetMeters != null
+                                        ? 'Cần vào phạm vi 500m (còn ${_formatDistance(distanceToTargetMeters)})'
+                                        : 'Cần vào phạm vi 500m để xác nhận'),
+                                style: GoogleFonts.inter(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
               ]);
         },
       );

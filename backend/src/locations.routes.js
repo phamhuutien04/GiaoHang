@@ -92,7 +92,7 @@ router.post('/route', requireAuth, async (req, res) => {
   const coordinates = `${start.longitude},${start.latitude};${end.longitude},${end.latitude}`;
   try {
     const url = new URL(`${base}/route/v1/driving/${coordinates}`);
-    url.search = new URLSearchParams({ overview: 'full', geometries: 'geojson' }).toString();
+    url.search = new URLSearchParams({ overview: 'full', geometries: 'geojson', steps: 'true' }).toString();
     const result = await fetchJson(url);
     if (result.code !== 'Ok' || !Array.isArray(result.routes?.[0]?.geometry?.coordinates)) {
       return res.status(422).json({ message: 'Không tìm thấy tuyến đường giữa hai điểm.' });

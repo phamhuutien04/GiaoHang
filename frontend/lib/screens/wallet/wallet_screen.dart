@@ -285,7 +285,9 @@ class _WalletScreenState extends State<WalletScreen> {
                     ...transactions.map((tx) {
                       final type = tx['type'] as String;
                       final amount = (tx['amount'] as num?)?.toDouble() ?? 0.0;
-                      final desc = tx['description'] as String? ?? '';
+                      final desc = (tx['description'] as String? ?? '')
+                          .replaceAll(
+                              RegExp(r'\s*\(đã trừ \d+% chiết khấu\)'), '');
                       final createdAt = tx['createdAt'] as String? ?? '';
                       final status = tx['status'] as String? ?? 'completed';
                       

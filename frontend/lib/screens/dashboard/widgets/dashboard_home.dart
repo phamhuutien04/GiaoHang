@@ -6,10 +6,12 @@ class _HomeView extends StatelessWidget {
     required this.user,
     required this.onOpenProfile,
     required this.onOpenOrders,
+    required this.onOpenMap,
   });
   final Map<String, dynamic> user;
   final VoidCallback onOpenProfile;
   final VoidCallback onOpenOrders;
+  final ValueChanged<int> onOpenMap;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +28,9 @@ class _HomeView extends StatelessWidget {
         onOpenOrders: onOpenOrders,
       );
     }
-    if (role == 'driver') return _DriverHome(name: name);
+    if (role == 'driver') {
+      return _DriverHome(name: name, onOpenMap: onOpenMap);
+    }
 
     // admin / business / other
     return _GenericHome(name: name, role: role, onOpenProfile: onOpenProfile);

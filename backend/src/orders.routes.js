@@ -6,6 +6,7 @@ const OrderService = require('./services/order.service');
 const DriverMatchingService = require('./services/driver-matching.service');
 const { packageFees } = require('./services/package-fees');
 const { sharedRates, missingRateMessage } = require('./services/shared-rates');
+const { geocodeAddress } = require('./services/geocode');
 const router = express.Router();
 
 /**
@@ -181,6 +182,21 @@ router.post('/', requireAuth, async (req, res, next) => {
           delivery_latitude: deliveryPoint?.latitude ?? null, delivery_longitude: deliveryPoint?.longitude ?? null,
           package_data: { description, weightKg: weight },
         };
+      }
+
+      if (quote.pickup_latitude == null || quote.pickup_longitude == null) {
+        const geo = await geocodeAddress(cleanPickupAddress);
+        if (geo) {
+          quote.pickup_latitude = geo.latitude;
+          quote.pickup_longitude = geo.longitude;
+        }
+      }
+      if (quote.delivery_latitude == null || quote.delivery_longitude == null) {
+        const geo = await geocodeAddress(cleanDeliveryAddress);
+        if (geo) {
+          quote.delivery_latitude = geo.latitude;
+          quote.delivery_longitude = geo.longitude;
+        }
       }
 
       const packageData = typeof quote.package_data === 'string'
@@ -435,14 +451,22 @@ router.get('/:id', requireAuth, async (req, res, next) => {
   try {
     const orderId = req.params.id;
 
-    // Lấy đơn hàng (chỉ của khách hàng hiện tại)
+    // Lấy đơn hàng (chỉ của khách hàng hiện tại) kèm vị trí & thông tin tài xế
     const [[order]] = await db.execute(
-      `SELECT o.*, 
+      `SELECT o.*,
               s.full_name as sender_name, s.email as sender_email,
-              r.full_name as recipient_name, r.email as recipient_email
+              r.full_name as recipient_name, r.email as recipient_email,
+              d.full_name as driver_name,
+              dp.vehicle_plate as driver_plate,
+              CAST(dp.rating AS DOUBLE) as driver_rating,
+              CAST(dp.current_latitude AS DOUBLE) as driver_latitude,
+              CAST(dp.current_longitude AS DOUBLE) as driver_longitude,
+              dp.last_location_at as driver_last_location_at
        FROM orders o
        LEFT JOIN users s ON o.sender_user_id = s.id
        LEFT JOIN users r ON o.recipient_user_id = r.id
+       LEFT JOIN users d ON o.assigned_driver_user_id = d.id
+       LEFT JOIN driver_profiles dp ON dp.user_id = o.assigned_driver_user_id
        WHERE o.id = ? AND o.customer_user_id = ?`,
       [orderId, req.auth.sub]
     );
@@ -472,12 +496,21 @@ router.get('/:id', requireAuth, async (req, res, next) => {
 
     // Lấy ghi chú
     const [notes] = await db.execute(
-      `SELECT on.id, on.content, u.full_name as created_by_name, u.role as created_by_role, on.created_at
-       FROM order_notes on
-       LEFT JOIN users u ON on.created_by = u.id
-       WHERE on.order_id = ?
-       ORDER BY on.created_at DESC`,
+      `SELECT ordn.id, ordn.content, u.full_name as created_by_name, u.role as created_by_role, ordn.created_at
+       FROM order_notes ordn
+       LEFT JOIN users u ON ordn.created_by = u.id
+       WHERE ordn.order_id = ?
+       ORDER BY ordn.created_at DESC`,
       [orderId]
+    );
+
+    // Lấy đánh giá của khách hàng cho đơn này (nếu có)
+    const [[review]] = await db.execute(
+      `SELECT id, rating, comment, created_at
+       FROM reviews
+       WHERE order_id = ? AND reviewer_user_id = ?
+       LIMIT 1`,
+      [orderId, req.auth.sub]
     );
 
     return res.json({
@@ -485,7 +518,8 @@ router.get('/:id', requireAuth, async (req, res, next) => {
       order,
       items,
       transitions,
-      notes
+      notes,
+      review: review || null
     });
 
   } catch (error) {
@@ -717,7 +751,7 @@ router.get('/:id/transitions', requireAuth, async (req, res, next) => {
       [orderId]
     );
 
-    if (!order || (order.customer_user_id !== req.auth.sub && req.auth.role !== 'admin' && req.auth.role !== 'employee')) {
+    if (!order || (Number(order.customer_user_id) !== Number(req.auth.sub) && req.auth.role !== 'admin' && req.auth.role !== 'employee')) {
       return res.status(403).json({ message: 'Truy cập bị từ chối' });
     }
 
@@ -762,7 +796,7 @@ router.post('/:id/notes', requireAuth, async (req, res, next) => {
       [orderId]
     );
 
-    if (!order || (order.customer_user_id !== req.auth.sub && req.auth.role !== 'admin' && req.auth.role !== 'employee')) {
+    if (!order || (Number(order.customer_user_id) !== Number(req.auth.sub) && req.auth.role !== 'admin' && req.auth.role !== 'employee')) {
       return res.status(403).json({ message: 'Truy cập bị từ chối' });
     }
 
@@ -801,16 +835,16 @@ router.get('/:id/notes', requireAuth, async (req, res, next) => {
       [orderId]
     );
 
-    if (!order || (order.customer_user_id !== req.auth.sub && req.auth.role !== 'admin' && req.auth.role !== 'employee')) {
+    if (!order || (Number(order.customer_user_id) !== Number(req.auth.sub) && req.auth.role !== 'admin' && req.auth.role !== 'employee')) {
       return res.status(403).json({ message: 'Truy cập bị từ chối' });
     }
 
     const [notes] = await db.execute(
-      `SELECT on.id, on.content, u.full_name as created_by_name, u.role as created_by_role, on.created_at
-       FROM order_notes on
-       LEFT JOIN users u ON on.created_by = u.id
-       WHERE on.order_id = ?
-       ORDER BY on.created_at DESC`,
+      `SELECT ordn.id, ordn.content, u.full_name as created_by_name, u.role as created_by_role, ordn.created_at
+       FROM order_notes ordn
+       LEFT JOIN users u ON ordn.created_by = u.id
+       WHERE ordn.order_id = ?
+       ORDER BY ordn.created_at DESC`,
       [orderId]
     );
 
@@ -821,6 +855,80 @@ router.get('/:id/notes', requireAuth, async (req, res, next) => {
 
   } catch (error) {
     console.error('Lỗi lấy ghi chú:', error);
+    return next(error);
+  }
+});
+
+/**
+ * POST /api/orders/:id/review - KHÁCH HÀNG ĐÁNH GIÁ TÀI XẾ SAU KHI GIAO
+ */
+router.post('/:id/review', requireAuth, async (req, res, next) => {
+  try {
+    const orderId = req.params.id;
+    const rating = Number(req.body?.rating);
+    const comment = typeof req.body?.comment === 'string'
+      ? req.body.comment.trim().slice(0, 1000)
+      : '';
+
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      return res.status(400).json({ message: 'Vui lòng chọn số sao từ 1 đến 5.' });
+    }
+
+    const [[order]] = await db.execute(
+      `SELECT id, customer_user_id, assigned_driver_user_id, current_status
+       FROM orders WHERE id = ? AND customer_user_id = ?`,
+      [orderId, req.auth.sub]
+    );
+
+    if (!order) {
+      return res.status(404).json({ message: 'Không tìm thấy đơn hàng.' });
+    }
+    if (order.current_status !== 'delivered') {
+      return res.status(409).json({ message: 'Chỉ có thể đánh giá sau khi đơn hàng đã giao thành công.' });
+    }
+    if (!order.assigned_driver_user_id) {
+      return res.status(409).json({ message: 'Đơn hàng chưa có thông tin tài xế để đánh giá.' });
+    }
+
+    const [[existing]] = await db.execute(
+      'SELECT id FROM reviews WHERE order_id = ? AND reviewer_user_id = ? LIMIT 1',
+      [order.id, req.auth.sub]
+    );
+    if (existing) {
+      return res.status(409).json({ message: 'Bạn đã đánh giá tài xế cho đơn hàng này rồi.' });
+    }
+
+    const [insertResult] = await db.execute(
+      `INSERT INTO reviews (order_id, reviewer_user_id, reviewed_user_id, rating, comment)
+       VALUES (?, ?, ?, ?, ?)`,
+      [order.id, req.auth.sub, order.assigned_driver_user_id, rating, comment || null]
+    );
+
+    const [[avgRow]] = await db.execute(
+      'SELECT ROUND(AVG(rating), 2) AS avgRating FROM reviews WHERE reviewed_user_id = ?',
+      [order.assigned_driver_user_id]
+    );
+    if (avgRow?.avgRating != null) {
+      await db.execute(
+        'UPDATE driver_profiles SET rating = ? WHERE user_id = ?',
+        [avgRow.avgRating, order.assigned_driver_user_id]
+      );
+    }
+
+    return res.status(201).json({
+      message: 'Cảm ơn bạn đã đánh giá tài xế!',
+      review: {
+        id: insertResult.insertId,
+        rating,
+        comment: comment || null,
+        created_at: new Date().toISOString(),
+      },
+      driverRating: avgRow?.avgRating != null ? Number(avgRow.avgRating) : rating,
+    });
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ message: 'Bạn đã đánh giá tài xế cho đơn hàng này rồi.' });
+    }
     return next(error);
   }
 });

@@ -132,6 +132,145 @@ class _AccountActionsState extends State<_AccountActions> {
     }
   }
 
+  Future<void> _manageWithdrawals() async {
+    setState(() => _busy = true);
+    try {
+      final withdrawals = await _auth.adminWithdrawals();
+      if (!mounted) return;
+      String fmt(double n) {
+        final s = n.toStringAsFixed(0);
+        return '${s.replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ';
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('Yêu cầu rút tiền tài xế',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
+          content: SizedBox(
+            width: 560,
+            child: withdrawals.isEmpty
+                ? const Text('Chưa có yêu cầu rút tiền nào.')
+                : ListView(
+                    shrinkWrap: true,
+                    children: withdrawals.map((raw) {
+                      final row = raw as Map<String, dynamic>;
+                      final status = (row['status'] ?? 'pending').toString();
+                      final amount =
+                          (row['amount'] as num?)?.toDouble() ?? 0.0;
+                      final statusText = switch (status) {
+                        'approved' => 'Đã duyệt',
+                        'rejected' => 'Từ chối',
+                        _ => 'Chờ duyệt',
+                      };
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: ListTile(
+                          title: Text(
+                            '${row['driverName'] ?? 'Tài xế'} · ${fmt(amount)}',
+                            style:
+                                GoogleFonts.inter(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            '${row['bankName']} · ${row['accountNumber']} · ${row['accountHolder']}\nTrạng thái: $statusText${row['adminNote'] != null && row['adminNote'].toString().isNotEmpty ? ' · ${row['adminNote']}' : ''}',
+                            style: GoogleFonts.inter(fontSize: 12),
+                          ),
+                          isThreeLine: true,
+                          trailing: status == 'pending'
+                              ? Wrap(spacing: 4, children: [
+                                  IconButton(
+                                    tooltip: 'Duyệt rút tiền',
+                                    icon: Icon(Icons.check_circle,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary),
+                                    onPressed: () async {
+                                      try {
+                                        await _auth.reviewAdminWithdrawal(
+                                          (row['id'] as num).toInt(),
+                                          'approved',
+                                          'Đã duyệt chuyển khoản',
+                                        );
+                                        if (dialogContext.mounted) {
+                                          Navigator.pop(dialogContext);
+                                        }
+                                        if (mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(const SnackBar(
+                                                  content: Text(
+                                                      'Đã duyệt yêu cầu rút tiền.')));
+                                        }
+                                      } on AuthException catch (e) {
+                                        if (mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(SnackBar(
+                                                  content: Text(e.message)));
+                                        }
+                                      }
+                                    },
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Từ chối',
+                                    icon: const Icon(Icons.cancel,
+                                        color: AppColors.error),
+                                    onPressed: () async {
+                                      final reason = await _askReason(
+                                          'Lý do từ chối yêu cầu rút tiền');
+                                      if (reason == null) return;
+                                      try {
+                                        await _auth.reviewAdminWithdrawal(
+                                          (row['id'] as num).toInt(),
+                                          'rejected',
+                                          reason,
+                                        );
+                                        if (dialogContext.mounted) {
+                                          Navigator.pop(dialogContext);
+                                        }
+                                        if (mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(const SnackBar(
+                                                  content: Text(
+                                                      'Đã từ chối và hoàn tiền về ví tài xế.')));
+                                        }
+                                      } on AuthException catch (e) {
+                                        if (mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(SnackBar(
+                                                  content: Text(e.message)));
+                                        }
+                                      }
+                                    },
+                                  ),
+                                ])
+                              : null,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Đóng'),
+            ),
+          ],
+        ),
+      );
+    } on AuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<String?> _askReason(String title) => showDialog<String>(
       context: context,
       builder: (ctx) {
@@ -301,6 +440,7 @@ class _AccountActionsState extends State<_AccountActions> {
       final sections = [
         (Icons.fact_check_outlined, 'Hồ sơ tài xế', 'Xem hồ sơ đăng ký, duyệt hoặc ghi lý do từ chối.', _reviewQueue),
         (Icons.directions_car_outlined, 'Phương tiện', 'Kiểm tra thông tin xe và trạng thái xét duyệt.', _manageVehicles),
+        (Icons.account_balance_wallet_outlined, 'Yêu cầu rút tiền', 'Kiểm tra và duyệt yêu cầu rút tiền về ngân hàng của tài xế.', _manageWithdrawals),
         (Icons.manage_accounts_outlined, 'Tài khoản', 'Kiểm tra tài khoản, khóa hoặc khôi phục quyền truy cập.', _manageAccounts),
       ];
       return LayoutBuilder(builder: (context, constraints) {

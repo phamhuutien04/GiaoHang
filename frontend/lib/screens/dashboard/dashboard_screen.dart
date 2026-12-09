@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../services/auth_service.dart';
 import '../../services/browser_location.dart';
 import '../../services/route_distance.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/delivery_route_map.dart';
+import '../../widgets/proof_photo_dialog.dart';
 import '../admin/admin_workspace.dart';
 import '../auth/login_screen.dart';
 import '../orders/orders_screen.dart';
@@ -95,6 +99,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _logout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surfaceCard,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            const Icon(Icons.logout_rounded, color: AppColors.error),
+            const SizedBox(width: 10),
+            Text(
+              'Đăng xuất',
+              style: GoogleFonts.inter(
+                color: AppColors.textPrimary,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản không?',
+          style: GoogleFonts.inter(
+            color: AppColors.textSecondary,
+            fontSize: 13.5,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: const Text('Đăng xuất'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
     await _auth.logout();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
@@ -120,20 +164,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
               user: _user,
               onOpenProfile: _openProfile,
               onOpenOrders: _openOrders,
+              onOpenMap: _openTripMap,
             ),
           1 => _isDriver
-              ? _DriverOrdersView(onOpenMap: _openTripMap)
+              ? _DriverOrdersView(
+                  onOpenMap: _openTripMap,
+                  onDelivered: () => _selectTab(0),
+                )
               : const OrdersScreen(embedded: true),
           2 => const WalletScreen(),
           _shipperMapTab when _isDriver => _DriverMapView(
               key: ValueKey(_mapTripId),
               initialTripId: _mapTripId,
               onOpenOrders: _openOrders,
+              onDelivered: () => _selectTab(0),
             ),
           _ => _ProfileView(
               future: _profileFuture ??= _auth.currentUser(),
               onRefresh: () =>
                   setState(() => _profileFuture = _auth.currentUser()),
+              onLogout: _logout,
             ),
         };
 
@@ -153,6 +203,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           closeMenu();
                           _selectTab(index);
                         },
+                        onLogout: () {
+                          closeMenu();
+                          _logout();
+                        },
                       );
                     }),
                   ),
@@ -170,6 +224,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       onToggle: () => setState(
                           () => _shipperMenuExpanded = !_shipperMenuExpanded),
                       onSelect: _selectTab,
+                      onLogout: _logout,
                     )
                   else if (wide)
                     _DesktopSidebar(

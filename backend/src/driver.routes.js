@@ -1,4 +1,49 @@
-const express=require('express');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const DriverMatchingService=require('./services/driver-matching.service');const router=express.Router();const types=['motorbike','car','van','truck','other'];router.use(requireAuth);
+const express=require('express');const fs=require('fs');const path=require('path');const crypto=require('crypto');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const DriverMatchingService=require('./services/driver-matching.service');const {geocodeAddress}=require('./services/geocode');const {ensureWithdrawalTables}=require('./services/withdrawals');const router=express.Router();const types=['motorbike','car','van','truck','other'];router.use(requireAuth);
+const DRIVER_COMMISSION_RATE = 0.2;
+const driverNetEarning = fee => Math.max(0, Math.round(Number(fee || 0) * (1 - DRIVER_COMMISSION_RATE)));
+const proofsDir = path.join(__dirname, '..', 'uploads', 'proofs');
+let proofColumnsReady = null;
+function ensureProofColumns() {
+  if (!proofColumnsReady) {
+    proofColumnsReady = (async () => {
+      for (const col of ['pickup_proof_image', 'delivery_proof_image']) {
+        try {
+          await db.execute(`ALTER TABLE orders ADD COLUMN ${col} VARCHAR(255) NULL`);
+        } catch (err) {
+          if (err.errno !== 1060 && err.code !== 'ER_DUP_FIELDNAME') throw err;
+        }
+      }
+    })().catch(err => {
+      proofColumnsReady = null;
+      throw err;
+    });
+  }
+  return proofColumnsReady;
+}
+function saveProofImage(orderId, stage, rawDataUrl) {
+  if (typeof rawDataUrl !== 'string' || !rawDataUrl.trim()) return null;
+  const trimmed = rawDataUrl.trim();
+  const base64Part = trimmed.includes(',') ? trimmed.slice(trimmed.indexOf(',') + 1) : trimmed;
+  const buffer = Buffer.from(base64Part, 'base64');
+  if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
+    throw new Error('Ảnh minh chứng không hợp lệ hoặc vượt quá 5MB.');
+  }
+  let ext = null;
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    ext = 'jpg';
+  } else if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+    ext = 'png';
+  } else if (buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') {
+    ext = 'webp';
+  }
+  if (!ext) {
+    throw new Error('Định dạng ảnh minh chứng phải là JPG, PNG hoặc WEBP.');
+  }
+  fs.mkdirSync(proofsDir, { recursive: true });
+  const filename = `order-${orderId}-${stage}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(proofsDir, filename), buffer);
+  return `/api/uploads/proofs/${filename}`;
+}
 router.post('/applications',async(req,res,next)=>{const license=typeof req.body.licenseNumber==='string'?req.body.licenseNumber.trim():'';const type=req.body.vehicleType;const plate=typeof req.body.vehiclePlate==='string'?req.body.vehiclePlate.trim().toUpperCase():'';if(!license||license.length>50||!types.includes(type)||!plate||plate.length>20)return res.status(400).json({message:'Thông tin đăng ký tài xế/phương tiện không hợp lệ.'});if(req.auth.role!=='customer')return res.status(403).json({message:'Chỉ tài khoản khách hàng mới có thể đăng ký tài xế.'});try{const [prior]=await db.execute("SELECT id FROM driver_applications WHERE user_id=? AND status='pending' LIMIT 1",[req.auth.sub]);if(prior.length)return res.status(409).json({message:'Bạn đã có hồ sơ tài xế đang chờ duyệt.'});await db.execute("INSERT INTO driver_applications (user_id,license_number,vehicle_type,vehicle_plate,vehicle_brand,vehicle_model,applicant_note,status) VALUES (?,?,?,?,?,?,?,'pending') ON DUPLICATE KEY UPDATE license_number=VALUES(license_number),vehicle_type=VALUES(vehicle_type),vehicle_plate=VALUES(vehicle_plate),vehicle_brand=VALUES(vehicle_brand),vehicle_model=VALUES(vehicle_model),applicant_note=VALUES(applicant_note),status='pending',review_note=NULL,reviewed_by_user_id=NULL,reviewed_at=NULL",[req.auth.sub,license,type,plate,req.body.vehicleBrand||null,req.body.vehicleModel||null,req.body.note||null]);res.status(201).json({message:'Đã gửi hồ sơ tài xế chờ quản trị viên duyệt.'});}catch(e){if(e.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Biển số xe đã được đăng ký.'});next(e);}});
 router.get('/application',async(req,res,next)=>{try{const [rows]=await db.execute('SELECT license_number AS licenseNumber,vehicle_type AS vehicleType,vehicle_plate AS vehiclePlate,vehicle_brand AS vehicleBrand,vehicle_model AS vehicleModel,status,applicant_note AS applicantNote,review_note AS reviewNote,created_at AS createdAt,reviewed_at AS reviewedAt FROM driver_applications WHERE user_id=? ORDER BY id DESC LIMIT 1',[req.auth.sub]);res.json({application:rows[0]||null});}catch(e){next(e);}});
 router.get('/profile',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});try{const [[profile]]=await db.execute('SELECT user_id AS userId,vehicle_type AS vehicleType,vehicle_plate AS vehiclePlate,is_available AS isAvailable,rating,completed_orders AS completedOrders,approval_status AS approvalStatus,review_note AS reviewNote,current_latitude AS currentLatitude,current_longitude AS currentLongitude,last_location_at AS lastLocationAt FROM driver_profiles WHERE user_id=?',[req.auth.sub]);const [users]=await db.execute('SELECT full_name AS fullName,email FROM users WHERE id=?',[req.auth.sub]);res.json({profile:profile?{...profile,...users[0]}:null});}catch(e){next(e);}});
@@ -8,16 +53,163 @@ router.post('/vehicles',async(req,res,next)=>{if(req.auth.role!=='driver')return
 router.patch('/vehicles/:id',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});const {vehicleType,plateNumber,brand,model,year,registrationNumber,maxWeightKg}=req.body;const plate=typeof plateNumber==='string'?plateNumber.trim().toUpperCase():'';if(!types.includes(vehicleType)||!plate||plate.length>20||(brand&&brand.length>50)||(model&&model.length>50)||(year!=null&&(!Number.isInteger(Number(year))||Number(year)<1980||Number(year)>new Date().getFullYear()+1))||(maxWeightKg!=null&&(!Number.isFinite(Number(maxWeightKg))||Number(maxWeightKg)<=0)))return res.status(400).json({message:'Thông tin phương tiện không hợp lệ.'});let c;try{c=await db.getConnection();await c.beginTransaction();const [[old]]=await c.execute('SELECT plate_number,vehicle_type FROM vehicles WHERE id=? AND driver_user_id=? FOR UPDATE',[req.params.id,req.auth.sub]);if(!old){await c.rollback();return res.status(404).json({message:'Không tìm thấy phương tiện của bạn.'});}await c.execute("UPDATE vehicles SET vehicle_type=?,plate_number=?,brand=?,model=?,year=?,registration_number=?,max_weight_kg=?,review_status='pending',review_note=NULL,reviewed_by_user_id=NULL,reviewed_at=NULL,is_active=0 WHERE id=? AND driver_user_id=?",[vehicleType,plate,brand||null,model||null,year||null,registrationNumber||null,maxWeightKg||null,req.params.id,req.auth.sub]);await c.execute('UPDATE driver_profiles SET is_available=0,vehicle_type=?,vehicle_plate=? WHERE user_id=? AND vehicle_plate=?',[vehicleType,plate,req.auth.sub,old.plate_number]);await c.commit();res.json({message:'Đã cập nhật phương tiện. Phương tiện chờ quản trị viên duyệt lại.'});}catch(e){if(c)await c.rollback();if(e.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Biển số xe đã tồn tại.'});next(e);}finally{if(c)c.release();}});
 router.patch('/availability',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});if(typeof req.body.available!=='boolean')return res.status(400).json({message:'Trạng thái sẵn sàng không hợp lệ.'});try{const [[p]]=await db.execute("SELECT approval_status FROM driver_profiles WHERE user_id=?",[req.auth.sub]);const [[v]]=await db.execute("SELECT id FROM vehicles WHERE driver_user_id=? AND review_status='approved' AND is_active=1 LIMIT 1",[req.auth.sub]);if(req.body.available&&(!p||p.approval_status!=='approved'||!v))return res.status(403).json({message:'Cần hồ sơ tài xế và ít nhất một phương tiện được duyệt trước khi bật trạng thái sẵn sàng.'});await db.execute('UPDATE driver_profiles SET is_available=? WHERE user_id=?',[req.body.available?1:0,req.auth.sub]);if(req.body.available)await DriverMatchingService.matchWaitingOrders();res.json({isAvailable:req.body.available});}catch(e){next(e);}});
 router.patch('/location',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});const latitude=Number(req.body.latitude),longitude=Number(req.body.longitude),accuracy=req.body.accuracyMeters==null?null:Math.max(0,Math.round(Number(req.body.accuracyMeters)));if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180)return res.status(400).json({message:'Vị trí GPS không hợp lệ.'});try{await db.execute('UPDATE driver_profiles SET current_latitude=?,current_longitude=?,last_location_at=NOW() WHERE user_id=?',[latitude,longitude,req.auth.sub]);await db.execute('INSERT INTO driver_locations(user_id,latitude,longitude,accuracy_meters) VALUES(?,?,?,?)',[req.auth.sub,latitude,longitude,Number.isFinite(accuracy)?accuracy:null]);await DriverMatchingService.matchWaitingOrders();res.json({message:'Đã cập nhật vị trí và tìm đơn gần bạn.'});}catch(e){next(e);}});
-router.get('/offers',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});try{const [offers]=await db.execute(`SELECT o.id,o.order_code AS orderCode,o.pickup_address AS pickupAddress,o.delivery_address AS deliveryAddress,CAST(o.delivery_fee AS DOUBLE) AS deliveryFee,h.assignment_data AS matching FROM orders o JOIN driver_assignments a ON a.order_id=o.id AND a.driver_user_id=? AND a.is_current=1 LEFT JOIN driver_assignment_history h ON h.order_id=o.id AND h.driver_user_id=? AND h.assignment_status='proposed' WHERE o.current_status='driver_proposed' ORDER BY a.assigned_at DESC`,[req.auth.sub,req.auth.sub]);res.json({offers:offers.map(o=>({...o,matching:typeof o.matching==='string'?JSON.parse(o.matching):o.matching}))});}catch(e){next(e);}});
+router.get('/offers',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});try{const [offers]=await db.execute(`SELECT o.id,o.order_code AS orderCode,o.pickup_address AS pickupAddress,o.delivery_address AS deliveryAddress,CAST(o.delivery_fee AS DOUBLE) AS deliveryFee,h.assignment_data AS matching FROM orders o JOIN driver_assignments a ON a.order_id=o.id AND a.driver_user_id=? AND a.is_current=1 LEFT JOIN driver_assignment_history h ON h.order_id=o.id AND h.driver_user_id=? AND h.assignment_status='proposed' WHERE o.current_status='driver_proposed' ORDER BY a.assigned_at DESC`,[req.auth.sub,req.auth.sub]);res.json({offers:offers.map(o=>({...o,driverEarning:driverNetEarning(o.deliveryFee),commissionRate:Math.round(DRIVER_COMMISSION_RATE*100),matching:typeof o.matching==='string'?JSON.parse(o.matching):o.matching}))});}catch(e){next(e);}});
 router.post('/offers/:orderId/reject',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});const reason=typeof req.body.reason==='string'?req.body.reason.trim():'';if(reason.length<3||reason.length>500)return res.status(400).json({message:'Vui lòng chọn lý do từ chối chuyến.'});try{const [r]=await db.execute(`UPDATE orders o JOIN driver_assignments a ON a.order_id=o.id SET o.assigned_driver_user_id=NULL,o.status='matching',o.current_status='searching_driver',a.is_current=0,a.rejected_at=NOW(),a.rejection_reason=? WHERE o.id=? AND a.driver_user_id=? AND a.is_current=1 AND o.current_status='driver_proposed'`,[reason,req.params.orderId,req.auth.sub]);if(!r.affectedRows)return res.status(409).json({message:'Đề nghị chuyến không còn khả dụng.'});await db.execute("UPDATE driver_assignment_history SET assignment_status='rejected',rejected_at=NOW(),rejection_reason=? WHERE order_id=? AND driver_user_id=? AND assignment_status='proposed'",[reason,req.params.orderId,req.auth.sub]);await db.execute("INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,'driver_proposed','searching_driver',?,'driver',?)",[req.params.orderId,req.auth.sub,reason]);await DriverMatchingService.proposeNearestDriver(req.params.orderId);res.json({message:'Đã từ chối chuyến. Hệ thống sẽ tìm tài xế khác.'});}catch(e){next(e);}});
 router.post('/offers/:orderId/accept',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});try{const [r]=await db.execute(`UPDATE orders o JOIN driver_assignments a ON a.order_id=o.id SET o.status='assigned',o.current_status='driver_accepted',a.accepted_at=NOW() WHERE o.id=? AND a.driver_user_id=? AND a.is_current=1 AND o.current_status='driver_proposed'`,[req.params.orderId,req.auth.sub]);if(!r.affectedRows)return res.status(409).json({message:'Đơn không còn khả dụng.'});await db.execute("UPDATE driver_assignment_history SET assignment_status='accepted',accepted_at=NOW() WHERE order_id=? AND driver_user_id=? AND assignment_status='proposed'",[req.params.orderId,req.auth.sub]);await db.execute("INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,'driver_proposed','driver_accepted',?,'driver','Tài xế đã nhận đơn')",[req.params.orderId,req.auth.sub]);res.json({message:'Đã nhận đơn giao hàng.'});}catch(e){next(e);}});
 router.post('/orders/:orderId/cancel',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});const reason=typeof req.body.reason==='string'?req.body.reason.trim():'';if(reason.length<3||reason.length>500)return res.status(400).json({message:'Vui lòng chọn lý do hủy chuyến.'});try{const [[order]]=await db.execute("SELECT id,current_status FROM orders WHERE id=? AND assigned_driver_user_id=? AND current_status IN ('driver_accepted','pickup_in_progress')",[req.params.orderId,req.auth.sub]);if(!order)return res.status(409).json({message:'Chuyến không thể hủy ở trạng thái hiện tại.'});await db.execute("UPDATE orders SET assigned_driver_user_id=NULL,status='matching',current_status='searching_driver' WHERE id=?",[order.id]);await db.execute("UPDATE driver_assignments SET is_current=0,rejected_at=NOW(),rejection_reason=? WHERE order_id=? AND driver_user_id=? AND is_current=1",[reason,order.id,req.auth.sub]);await db.execute("UPDATE driver_assignment_history SET assignment_status='cancelled',rejected_at=NOW(),rejection_reason=? WHERE order_id=? AND driver_user_id=? AND assignment_status='accepted'",[reason,order.id,req.auth.sub]);await db.execute("INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,?,'searching_driver',?,'driver',?)",[order.id,order.current_status,req.auth.sub,reason]);await DriverMatchingService.proposeNearestDriver(order.id);res.json({message:'Đã hủy chuyến. Đơn sẽ được chuyển cho tài xế khác.'});}catch(e){next(e);}});
-router.post('/orders/:orderId/status',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});const transitions={driver_accepted:'pickup_in_progress',pickup_in_progress:'picked_up',picked_up:'delivery_in_progress',delivery_in_progress:'delivered'};const labels={pickup_in_progress:'Tài xế đã đến điểm lấy',picked_up:'Tài xế đã nhận hàng',delivery_in_progress:'Bắt đầu giao hàng',delivered:'Giao hàng thành công'};let c;try{c=await db.getConnection();await c.beginTransaction();const [[order]]=await c.execute('SELECT id,current_status,delivery_fee FROM orders WHERE id=? AND assigned_driver_user_id=? FOR UPDATE',[req.params.orderId,req.auth.sub]);if(!order){await c.rollback();return res.status(404).json({message:'Không tìm thấy chuyến của bạn.'});}const next=transitions[order.current_status];if(!next){await c.rollback();return res.status(409).json({message:'Chuyến không thể chuyển sang bước tiếp theo.'});}const legacyStatus=next==='picked_up'?'picked_up':next==='delivery_in_progress'?'in_transit':next==='delivered'?'delivered':'assigned';await c.execute(`UPDATE orders SET current_status=?,status=?,delivered_at=${next==='delivered'?'NOW()':'delivered_at'} WHERE id=?`,[next,legacyStatus,order.id]);await c.execute('INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,?,?,?,?,?)',[order.id,order.current_status,next,req.auth.sub,'driver',labels[next]]);if(next==='delivered'){await c.execute('UPDATE driver_assignments SET completed_at=NOW(),is_current=0 WHERE order_id=? AND driver_user_id=?',[order.id,req.auth.sub]);await c.execute("UPDATE driver_assignment_history SET assignment_status='completed',completed_at=NOW() WHERE order_id=? AND driver_user_id=? AND assignment_status='accepted'",[order.id,req.auth.sub]);await c.execute('UPDATE driver_profiles SET completed_orders=completed_orders+1,is_available=1 WHERE user_id=?',[req.auth.sub]);}await c.commit();res.json({message:labels[next],currentStatus:next,earning:next==='delivered'?Number(order.delivery_fee||0):null});}catch(e){if(c)await c.rollback();next(e);}finally{if(c)c.release();}});
+router.post('/orders/:orderId/status', async (req, res, next) => {
+  if (req.auth.role !== 'driver') {
+    return res.status(403).json({ message: 'Chức năng này dành cho tài xế.' });
+  }
+  const transitions = {
+    driver_accepted: 'pickup_in_progress',
+    pickup_in_progress: 'picked_up',
+    picked_up: 'delivery_in_progress',
+    delivery_in_progress: 'delivered',
+  };
+  const labels = {
+    pickup_in_progress: 'Tài xế đã đến điểm lấy',
+    picked_up: 'Tài xế đã chụp minh chứng và nhận hàng',
+    delivery_in_progress: 'Bắt đầu giao hàng',
+    delivered: 'Đã chụp minh chứng và giao hàng thành công',
+  };
+  let c;
+  try {
+    await ensureProofColumns();
+    c = await db.getConnection();
+    await c.beginTransaction();
+    const [[order]] = await c.execute(
+      'SELECT id, order_code AS orderCode, current_status, delivery_fee FROM orders WHERE id=? AND assigned_driver_user_id=? FOR UPDATE',
+      [req.params.orderId, req.auth.sub],
+    );
+    if (!order) {
+      await c.rollback();
+      return res.status(404).json({ message: 'Không tìm thấy chuyến của bạn.' });
+    }
+    const nextStatus = transitions[order.current_status];
+    if (!nextStatus) {
+      await c.rollback();
+      return res.status(409).json({ message: 'Chuyến không thể chuyển sang bước tiếp theo.' });
+    }
+    let proofUrl = null;
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
+    if (nextStatus === 'picked_up' || nextStatus === 'delivered') {
+      const rawImage = req.body?.proofImageBase64;
+      if (typeof rawImage !== 'string' || !rawImage.trim()) {
+        await c.rollback();
+        return res.status(400).json({
+          message: nextStatus === 'picked_up'
+            ? 'Vui lòng chụp ảnh minh chứng trước khi xác nhận đã lấy hàng.'
+            : 'Vui lòng chụp ảnh minh chứng trước khi xác nhận giao thành công.',
+        });
+      }
+      try {
+        proofUrl = saveProofImage(order.id, nextStatus === 'picked_up' ? 'pickup' : 'delivery', rawImage);
+      } catch (imgErr) {
+        await c.rollback();
+        return res.status(400).json({ message: imgErr.message });
+      }
+    }
+    const legacyStatus = nextStatus === 'picked_up'
+      ? 'picked_up'
+      : nextStatus === 'delivery_in_progress'
+        ? 'in_transit'
+        : nextStatus === 'delivered'
+          ? 'delivered'
+          : 'assigned';
+    if (nextStatus === 'picked_up') {
+      await c.execute(
+        'UPDATE orders SET current_status=?, status=?, pickup_proof_image=? WHERE id=?',
+        [nextStatus, legacyStatus, proofUrl, order.id],
+      );
+    } else if (nextStatus === 'delivered') {
+      await c.execute(
+        'UPDATE orders SET current_status=?, status=?, delivered_at=NOW(), delivery_proof_image=? WHERE id=?',
+        [nextStatus, legacyStatus, proofUrl, order.id],
+      );
+    } else {
+      await c.execute(
+        'UPDATE orders SET current_status=?, status=? WHERE id=?',
+        [nextStatus, legacyStatus, order.id],
+      );
+    }
+    const reasonText = note ? `${labels[nextStatus]} (${note})` : labels[nextStatus];
+    await c.execute(
+      'INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,?,?,?,?,?)',
+      [order.id, order.current_status, nextStatus, req.auth.sub, 'driver', reasonText],
+    );
+    let creditedEarning = null;
+    if (nextStatus === 'delivered') {
+      await c.execute(
+        'UPDATE driver_assignments SET completed_at=NOW(), is_current=0 WHERE order_id=? AND driver_user_id=?',
+        [order.id, req.auth.sub],
+      );
+      await c.execute(
+        "UPDATE driver_assignment_history SET assignment_status='completed', completed_at=NOW() WHERE order_id=? AND driver_user_id=? AND assignment_status='accepted'",
+        [order.id, req.auth.sub],
+      );
+      await c.execute(
+        'UPDATE driver_profiles SET completed_orders=completed_orders+1, is_available=1 WHERE user_id=?',
+        [req.auth.sub],
+      );
+      creditedEarning = driverNetEarning(order.delivery_fee);
+      if (creditedEarning > 0) {
+        await c.execute(
+          "INSERT IGNORE INTO wallets (user_id, balance, status) VALUES (?, 0.00, 'active')",
+          [req.auth.sub],
+        );
+        const [[wallet]] = await c.execute(
+          'SELECT id, balance FROM wallets WHERE user_id=? FOR UPDATE',
+          [req.auth.sub],
+        );
+        if (wallet) {
+          const [[existingTxn]] = await c.execute(
+            "SELECT id FROM wallet_transactions WHERE wallet_id=? AND reference_type='order' AND reference_id=? AND transaction_type='deposit' LIMIT 1",
+            [wallet.id, order.id],
+          );
+          if (!existingTxn) {
+            const balanceBefore = Number(wallet.balance || 0);
+            const balanceAfter = balanceBefore + creditedEarning;
+            await c.execute('UPDATE wallets SET balance=? WHERE id=?', [balanceAfter, wallet.id]);
+            await c.execute(
+              `INSERT INTO wallet_transactions
+                (wallet_id, transaction_type, amount, balance_before, balance_after, description, reference_type, reference_id, status)
+               VALUES (?, 'deposit', ?, ?, ?, ?, 'order', ?, 'completed')`,
+              [
+                wallet.id,
+                creditedEarning,
+                balanceBefore,
+                balanceAfter,
+                `Thu nhập giao đơn ${order.orderCode || '#' + order.id}`,
+                order.id,
+              ],
+            );
+          }
+        }
+      }
+    }
+    await c.commit();
+    return res.json({
+      message: nextStatus === 'delivered' && creditedEarning != null
+        ? `Giao hàng thành công! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`
+        : labels[nextStatus],
+      currentStatus: nextStatus,
+      proofImage: proofUrl,
+      earning: creditedEarning,
+    });
+  } catch (e) {
+    if (c) await c.rollback();
+    return next(e);
+  } finally {
+    if (c) c.release();
+  }
+});
 router.get('/activity', async (req, res, next) => {
   if (req.auth.role !== 'driver') {
     return res.status(403).json({ message: 'Chức năng này dành cho tài xế.' });
   }
   try {
+    await ensureProofColumns();
     const [orders] = await db.execute(
       `SELECT id, order_code AS orderCode, status, current_status AS currentStatus,
         pickup_address AS pickupAddress, delivery_address AS deliveryAddress,
@@ -27,17 +219,227 @@ router.get('/activity', async (req, res, next) => {
         CAST(delivery_latitude AS DOUBLE) AS deliveryLatitude,
         CAST(delivery_longitude AS DOUBLE) AS deliveryLongitude,
         CAST(delivery_fee AS DOUBLE) AS deliveryFee,
-        CAST(CASE WHEN current_status='delivered' THEN delivery_fee ELSE 0 END AS DOUBLE) AS earnedAmount,
+        ROUND(CAST(delivery_fee AS DOUBLE) * 0.8) AS driverEarning,
+        ROUND(CAST(CASE WHEN current_status='delivered' THEN delivery_fee * 0.8 ELSE 0 END AS DOUBLE)) AS earnedAmount,
+        pickup_proof_image AS pickupProofImage,
+        delivery_proof_image AS deliveryProofImage,
         created_at AS createdAt, delivered_at AS deliveredAt
       FROM orders WHERE assigned_driver_user_id=?
       ORDER BY created_at DESC LIMIT 200`,
       [req.auth.sub],
     );
+    const activeStatuses = new Set(['driver_accepted', 'pickup_in_progress', 'picked_up', 'delivery_in_progress']);
+    for (const order of orders) {
+      if (!activeStatuses.has(order.currentStatus)) continue;
+      if ((order.pickupLatitude == null || order.pickupLongitude == null) && order.pickupAddress) {
+        const geo = await geocodeAddress(order.pickupAddress);
+        if (geo) {
+          order.pickupLatitude = geo.latitude;
+          order.pickupLongitude = geo.longitude;
+          await db.execute(
+            'UPDATE orders SET pickup_latitude=?, pickup_longitude=? WHERE id=? AND pickup_latitude IS NULL',
+            [geo.latitude, geo.longitude, order.id],
+          ).catch(() => {});
+        }
+      }
+      if ((order.deliveryLatitude == null || order.deliveryLongitude == null) && order.deliveryAddress) {
+        const geo = await geocodeAddress(order.deliveryAddress);
+        if (geo) {
+          order.deliveryLatitude = geo.latitude;
+          order.deliveryLongitude = geo.longitude;
+          await db.execute(
+            'UPDATE orders SET delivery_latitude=?, delivery_longitude=? WHERE id=? AND delivery_latitude IS NULL',
+            [geo.latitude, geo.longitude, order.id],
+          ).catch(() => {});
+        }
+      }
+    }
     return res.json({ orders });
   } catch (error) {
     return next(error);
   }
 });
+router.get('/bank-accounts', async (req, res, next) => {
+  if (req.auth.role !== 'driver') {
+    return res.status(403).json({ message: 'Chức năng này dành cho tài xế.' });
+  }
+  try {
+    await ensureWithdrawalTables();
+    const [accounts] = await db.execute(
+      `SELECT id, bank_name AS bankName, account_number AS accountNumber,
+              account_holder AS accountHolder, is_default AS isDefault,
+              created_at AS createdAt
+       FROM driver_bank_accounts
+       WHERE user_id = ?
+       ORDER BY is_default DESC, id DESC`,
+      [req.auth.sub],
+    );
+    return res.json({ accounts });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/bank-accounts', async (req, res, next) => {
+  if (req.auth.role !== 'driver') {
+    return res.status(403).json({ message: 'Chức năng này dành cho tài xế.' });
+  }
+  const bankName = typeof req.body?.bankName === 'string' ? req.body.bankName.trim() : '';
+  const accountNumber = typeof req.body?.accountNumber === 'string'
+    ? req.body.accountNumber.replace(/\s+/g, '')
+    : '';
+  const accountHolder = typeof req.body?.accountHolder === 'string'
+    ? req.body.accountHolder.trim().toUpperCase()
+    : '';
+  if (bankName.length < 2 || bankName.length > 100 ||
+      !/^[0-9A-Za-z-]{6,30}$/.test(accountNumber) ||
+      accountHolder.length < 2 || accountHolder.length > 120) {
+    return res.status(400).json({ message: 'Vui lòng nhập đầy đủ tên ngân hàng, số tài khoản (6-30 ký tự) và tên chủ tài khoản.' });
+  }
+  try {
+    await ensureWithdrawalTables();
+    const [[existing]] = await db.execute(
+      'SELECT COUNT(*) AS total FROM driver_bank_accounts WHERE user_id = ?',
+      [req.auth.sub],
+    );
+    const isDefault = Number(existing?.total || 0) === 0 ? 1 : 0;
+    const [result] = await db.execute(
+      `INSERT INTO driver_bank_accounts (user_id, bank_name, account_number, account_holder, is_default)
+       VALUES (?, ?, ?, ?, ?)`,
+      [req.auth.sub, bankName, accountNumber, accountHolder, isDefault],
+    );
+    return res.status(201).json({
+      id: result.insertId,
+      message: 'Đã thêm tài khoản ngân hàng.',
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.delete('/bank-accounts/:id', async (req, res, next) => {
+  if (req.auth.role !== 'driver') {
+    return res.status(403).json({ message: 'Chức năng này dành cho tài xế.' });
+  }
+  try {
+    await ensureWithdrawalTables();
+    const [result] = await db.execute(
+      'DELETE FROM driver_bank_accounts WHERE id = ? AND user_id = ?',
+      [req.params.id, req.auth.sub],
+    );
+    if (!result.affectedRows) {
+      return res.status(404).json({ message: 'Không tìm thấy tài khoản ngân hàng.' });
+    }
+    return res.json({ message: 'Đã xóa tài khoản ngân hàng.' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/withdrawals', async (req, res, next) => {
+  if (req.auth.role !== 'driver') {
+    return res.status(403).json({ message: 'Chức năng này dành cho tài xế.' });
+  }
+  try {
+    await ensureWithdrawalTables();
+    const [withdrawals] = await db.execute(
+      `SELECT id, bank_name AS bankName, account_number AS accountNumber,
+              account_holder AS accountHolder, CAST(amount AS DOUBLE) AS amount,
+              status, admin_note AS adminNote, created_at AS createdAt,
+              reviewed_at AS reviewedAt
+       FROM withdrawal_requests
+       WHERE user_id = ?
+       ORDER BY created_at DESC LIMIT 50`,
+      [req.auth.sub],
+    );
+    return res.json({ withdrawals });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/withdrawals', async (req, res, next) => {
+  if (req.auth.role !== 'driver') {
+    return res.status(403).json({ message: 'Chức năng này dành cho tài xế.' });
+  }
+  const bankAccountId = Number(req.body?.bankAccountId);
+  const amount = Math.round(Number(req.body?.amount));
+  if (!Number.isInteger(bankAccountId) || bankAccountId <= 0 ||
+      !Number.isFinite(amount) || amount < 10000 || amount > 500000000) {
+    return res.status(400).json({ message: 'Số tiền rút tối thiểu là 10.000 đ và cần chọn tài khoản ngân hàng.' });
+  }
+  let c;
+  try {
+    await ensureWithdrawalTables();
+    c = await db.getConnection();
+    await c.beginTransaction();
+    const [[bank]] = await c.execute(
+      'SELECT bank_name, account_number, account_holder FROM driver_bank_accounts WHERE id = ? AND user_id = ?',
+      [bankAccountId, req.auth.sub],
+    );
+    if (!bank) {
+      await c.rollback();
+      return res.status(404).json({ message: 'Không tìm thấy tài khoản ngân hàng đã chọn.' });
+    }
+    await c.execute(
+      "INSERT IGNORE INTO wallets (user_id, balance, status) VALUES (?, 0.00, 'active')",
+      [req.auth.sub],
+    );
+    const [[wallet]] = await c.execute(
+      'SELECT id, balance, status FROM wallets WHERE user_id = ? FOR UPDATE',
+      [req.auth.sub],
+    );
+    if (!wallet || wallet.status !== 'active') {
+      await c.rollback();
+      return res.status(403).json({ message: 'Ví hiện không khả dụng để rút tiền.' });
+    }
+    const balanceBefore = Number(wallet.balance || 0);
+    if (balanceBefore < amount) {
+      await c.rollback();
+      return res.status(400).json({ message: 'Số dư ví không đủ để thực hiện yêu cầu rút tiền.' });
+    }
+    const balanceAfter = balanceBefore - amount;
+    await c.execute('UPDATE wallets SET balance = ? WHERE id = ?', [balanceAfter, wallet.id]);
+    const [txnResult] = await c.execute(
+      `INSERT INTO wallet_transactions
+        (wallet_id, transaction_type, amount, balance_before, balance_after, description, reference_type, status)
+       VALUES (?, 'withdraw', ?, ?, ?, ?, 'admin', 'pending')`,
+      [
+        wallet.id,
+        amount,
+        balanceBefore,
+        balanceAfter,
+        `Yêu cầu rút tiền về ${bank.bank_name} - ${bank.account_number}`,
+      ],
+    );
+    const [reqResult] = await c.execute(
+      `INSERT INTO withdrawal_requests
+        (user_id, wallet_id, wallet_transaction_id, bank_name, account_number, account_holder, amount, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      [
+        req.auth.sub,
+        wallet.id,
+        txnResult.insertId,
+        bank.bank_name,
+        bank.account_number,
+        bank.account_holder,
+        amount,
+      ],
+    );
+    await c.commit();
+    return res.status(201).json({
+      id: reqResult.insertId,
+      balance: balanceAfter,
+      message: 'Đã gửi yêu cầu rút tiền. Quản trị viên sẽ kiểm tra và duyệt sớm.',
+    });
+  } catch (error) {
+    if (c) await c.rollback();
+    return next(error);
+  } finally {
+    if (c) c.release();
+  }
+});
+
 module.exports=router;
 
 

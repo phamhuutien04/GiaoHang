@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -5,6 +7,7 @@ import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/delivery_route_map.dart';
+import '../../widgets/proof_photo_dialog.dart';
 import 'order_create_screen.dart';
 
 // ─── Status Metadata ──────────────────────────────────────────────────────────
@@ -32,6 +35,76 @@ Color orderStatusColor(String status) => switch (status) {
       'cancelled' => AppColors.textMuted,
       _ => AppColors.info,
     };
+
+const Set<String> _customerCancellableStatuses = {
+  'pending_assignment',
+  'searching_driver',
+  'driver_proposed',
+  'driver_assigned',
+  'driver_accepted',
+};
+
+Future<bool> _showCancelOrderFlow(
+  BuildContext context,
+  AuthService auth,
+  int orderId,
+) async {
+  const reasons = [
+    'Không còn nhu cầu giao hàng',
+    'Nhập sai địa chỉ lấy hoặc giao',
+    'Thời gian chờ quá lâu',
+    'Muốn thay đổi loại dịch vụ',
+    'Không liên hệ được người nhận',
+    'Lý do khác',
+  ];
+  final reason = await showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: AppColors.surfaceCard,
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+    builder: (sheetContext) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Vì sao bạn muốn hủy đơn?',
+                style: GoogleFonts.inter(
+                    color: AppColors.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            ...reasons.map((item) => ListTile(
+                  leading: const Icon(Icons.radio_button_unchecked_rounded,
+                      color: AppColors.textSecondary),
+                  title: Text(item,
+                      style: GoogleFonts.inter(
+                          color: AppColors.textPrimary, fontSize: 13)),
+                  onTap: () => Navigator.pop(sheetContext, item),
+                )),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (reason == null || !context.mounted) return false;
+  try {
+    await auth.cancelCustomerOrder(orderId, reason);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Đã hủy đơn giao hàng.')),
+      );
+    }
+    return true;
+  } on AuthException catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    }
+    return false;
+  }
+}
 
 String formatVnd(num amount) {
   final str = amount.round().toString();
@@ -133,7 +206,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
       MaterialPageRoute(
         builder: (_) => OrderDetailScreen(orderId: order.id, initialOrder: order),
       ),
-    );
+    ).then((_) => _fetchOrders());
+  }
+
+  Future<void> _cancelOrder(Order order) async {
+    final cancelled = await _showCancelOrderFlow(context, _auth, order.id);
+    if (cancelled && mounted) {
+      _fetchOrders();
+    }
   }
 
   @override
@@ -199,6 +279,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
           ...orders.map((order) => _OrderCard(
                 order: order,
                 onTap: () => _viewOrder(order),
+                onCancel: _customerCancellableStatuses
+                        .contains(order.currentStatus)
+                    ? () => _cancelOrder(order)
+                    : null,
               )),
           const SizedBox(height: 12),
           // Pagination
@@ -341,9 +425,14 @@ class _FilterPill extends StatelessWidget {
 }
 
 class _OrderCard extends StatelessWidget {
-  const _OrderCard({required this.order, required this.onTap});
+  const _OrderCard({
+    required this.order,
+    required this.onTap,
+    this.onCancel,
+  });
   final Order order;
   final VoidCallback onTap;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -499,6 +588,26 @@ class _OrderCard extends StatelessWidget {
                     ),
                     Row(
                       children: [
+                        if (onCancel != null) ...[
+                          TextButton.icon(
+                            onPressed: onCancel,
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.error,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            icon: const Icon(Icons.cancel_outlined, size: 15),
+                            label: Text(
+                              'Hủy đơn',
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         Text(
                           'Xem lộ trình',
                           style: GoogleFonts.inter(
@@ -618,15 +727,40 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   late Order? order = widget.initialOrder;
   List<StatusTransition> transitions = [];
   List<OrderNote> notes = [];
+  Map<String, dynamic>? _review;
+  Timer? _livePoller;
   bool isLoading = true;
+
+  bool get _isTrackable => const {
+        'pending_assignment',
+        'searching_driver',
+        'driver_proposed',
+        'driver_assigned',
+        'driver_accepted',
+        'pickup_in_progress',
+        'picked_up',
+        'delivery_in_progress',
+      }.contains(order?.currentStatus);
+
   @override
   void initState() {
     super.initState();
     _loadAll();
+    _livePoller = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted && _isTrackable) {
+        _loadAll(silent: true);
+      }
+    });
   }
 
-  Future<void> _loadAll() async {
-    setState(() => isLoading = true);
+  @override
+  void dispose() {
+    _livePoller?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadAll({bool silent = false}) async {
+    if (!silent) setState(() => isLoading = true);
     try {
       final results = await Future.wait([
         _auth.orderDetail(widget.orderId),
@@ -635,13 +769,20 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ]);
       if (!mounted) return;
       final detailData = results[0] as Map<String, dynamic>;
-      final rawTransitions = results[1] as List<dynamic>;
-      final rawNotes = results[2] as List<dynamic>;
+      final fetchedTransitions = results[1] as List<dynamic>;
+      final fetchedNotes = results[2] as List<dynamic>;
+      final rawTransitions = fetchedTransitions.isNotEmpty
+          ? fetchedTransitions
+          : ((detailData['transitions'] as List<dynamic>?) ?? const []);
+      final rawNotes = fetchedNotes.isNotEmpty
+          ? fetchedNotes
+          : ((detailData['notes'] as List<dynamic>?) ?? const []);
 
       setState(() {
         if (detailData['order'] != null) {
           order = Order.fromJson(detailData['order'] as Map<String, dynamic>);
         }
+        _review = detailData['review'] as Map<String, dynamic>?;
         transitions = rawTransitions
             .map((x) => StatusTransition.fromJson(x as Map<String, dynamic>))
             .toList();
@@ -651,7 +792,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         isLoading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => isLoading = false);
+      if (mounted && !silent) setState(() => isLoading = false);
     }
   }
 
@@ -727,7 +868,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    // ── Route Visualization ───────────
+                                    // ── Route & Live Shipper Tracking ──
                                     DeliveryRouteCard(
                                       pickupTitle: current.pickupName ??
                                           'Người gửi / Điểm lấy',
@@ -741,9 +882,113 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                       status: current.currentStatus,
                                       driverName: current.driverName,
                                       driverPlate: current.driverPlate,
-                                      showMap: false,
+                                      pickupLatitude: current.pickupLatitude,
+                                      pickupLongitude: current.pickupLongitude,
+                                      deliveryLatitude:
+                                          current.deliveryLatitude,
+                                      deliveryLongitude:
+                                          current.deliveryLongitude,
+                                      driverLatitude: const {
+                                        'driver_accepted',
+                                        'pickup_in_progress',
+                                        'picked_up',
+                                        'delivery_in_progress',
+                                      }.contains(current.currentStatus)
+                                          ? current.driverLatitude
+                                          : null,
+                                      driverLongitude: const {
+                                        'driver_accepted',
+                                        'pickup_in_progress',
+                                        'picked_up',
+                                        'delivery_in_progress',
+                                      }.contains(current.currentStatus)
+                                          ? current.driverLongitude
+                                          : null,
+                                      showMap: current.pickupLatitude != null ||
+                                          current.deliveryLatitude != null,
                                     ),
+                                    if (const {
+                                      'driver_accepted',
+                                      'pickup_in_progress',
+                                      'picked_up',
+                                      'delivery_in_progress',
+                                    }.contains(current.currentStatus)) ...[
+                                      const SizedBox(height: 10),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 14, vertical: 10),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.accent
+                                              .withValues(alpha: .12),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: AppColors.accent
+                                                .withValues(alpha: .35),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.my_location_rounded,
+                                              color: AppColors.accent,
+                                              size: 18,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                current.driverLatitude != null
+                                                    ? 'Đang cập nhật hành trình shipper trực tiếp.'
+                                                    : 'Đang chờ tín hiệu vị trí từ shipper…',
+                                                style: GoogleFonts.inter(
+                                                  color: AppColors.textPrimary,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            FilledButton.tonalIcon(
+                                              onPressed: () {
+                                                Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute<void>(
+                                                    builder: (_) =>
+                                                        _CustomerLiveTrackScreen(
+                                                      orderId: current.id,
+                                                      initialOrder: current,
+                                                    ),
+                                                  ),
+                                                ).then((_) => _loadAll(silent: true));
+                                              },
+                                              icon: const Icon(
+                                                  Icons.fullscreen_rounded,
+                                                  size: 17),
+                                              label: const Text(
+                                                'Xem hành trình',
+                                                style: TextStyle(fontSize: 12),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                     const SizedBox(height: 20),
+
+                                    // ── Driver Rating (after delivered) ──
+                                    if (current.currentStatus ==
+                                        'delivered') ...[
+                                      _DriverReviewCard(
+                                        orderId: current.id,
+                                        driverName: current.driverName,
+                                        driverPlate: current.driverPlate,
+                                        existingReview: _review,
+                                        onSubmitted: (review) {
+                                          setState(() => _review = review);
+                                        },
+                                      ),
+                                      const SizedBox(height: 20),
+                                    ],
 
                                     // ── Order Summary ─────────────────
                                     Container(
@@ -772,10 +1017,75 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                           InfoRow('Tổng cước',
                                               formatVnd(current.totalPrice),
                                               valueColor: AppColors.accent),
+                                          if (_customerCancellableStatuses
+                                              .contains(
+                                                  current.currentStatus)) ...[
+                                            const SizedBox(height: 14),
+                                            SizedBox(
+                                              width: double.infinity,
+                                              child: OutlinedButton.icon(
+                                                onPressed: () async {
+                                                  final cancelled =
+                                                      await _showCancelOrderFlow(
+                                                    context,
+                                                    _auth,
+                                                    current.id,
+                                                  );
+                                                  if (cancelled && mounted) {
+                                                    _loadAll();
+                                                  }
+                                                },
+                                                style: OutlinedButton.styleFrom(
+                                                  foregroundColor:
+                                                      AppColors.error,
+                                                  side: BorderSide(
+                                                    color: AppColors.error
+                                                        .withValues(alpha: .5),
+                                                  ),
+                                                ),
+                                                icon: const Icon(
+                                                    Icons.cancel_outlined,
+                                                    size: 18),
+                                                label: const Text(
+                                                  'Hủy đơn hàng',
+                                                  style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w700),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ],
                                       ),
                                     ),
                                     const SizedBox(height: 20),
+                                    if (current.pickupProofImage != null ||
+                                        current.deliveryProofImage != null) ...[
+                                      Container(
+                                        padding: const EdgeInsets.all(20),
+                                        decoration: AppDeco.card(),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text('Ảnh minh chứng giao nhận',
+                                                style: GoogleFonts.inter(
+                                                  color: AppColors.textPrimary,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w800,
+                                                )),
+                                            const SizedBox(height: 12),
+                                            ProofImagePreviewRow(
+                                              pickupProofPath:
+                                                  current.pickupProofImage,
+                                              deliveryProofPath:
+                                                  current.deliveryProofImage,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(height: 20),
+                                    ],
 
                                     // ── Timeline Transitions ──────────
                                     Container(
@@ -799,9 +1109,23 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                                   color: AppColors.textMuted,
                                                   fontSize: 13),
                                             )
-                                          else
-                                            ...transitions.map((t) =>
-                                                _TransitionTile(transition: t)),
+                                          else ...[
+                                            Builder(builder: (_) {
+                                              final items =
+                                                  _compactTransitions(
+                                                      transitions);
+                                              return Column(
+                                                children: List.generate(
+                                                  items.length,
+                                                  (i) => _TransitionTile(
+                                                    transition: items[i],
+                                                    isLast:
+                                                        i == items.length - 1,
+                                                  ),
+                                                ),
+                                              );
+                                            }),
+                                          ],
                                         ],
                                       ),
                                     ),
@@ -884,59 +1208,128 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 }
 
+List<StatusTransition> _compactTransitions(List<StatusTransition> raw) {
+  String? bucket(String status) => switch (status) {
+        'pending_assignment' || 'searching_driver' => 'search',
+        'driver_accepted' => 'accepted',
+        'picked_up' || 'delivery_in_progress' => 'delivering',
+        'delivered' => 'delivered',
+        'cancelled' => 'cancelled',
+        _ => null,
+      };
+  final byBucket = <String, StatusTransition>{};
+  final order = <String>[];
+  for (final t in raw) {
+    final key = bucket(t.toStatus);
+    if (key == null) continue;
+    if (!byBucket.containsKey(key)) order.add(key);
+    byBucket[key] = t;
+  }
+  return [for (final k in order) byBucket[k]!];
+}
+
 class _TransitionTile extends StatelessWidget {
-  const _TransitionTile({required this.transition});
+  const _TransitionTile({required this.transition, this.isLast = false});
   final StatusTransition transition;
+  final bool isLast;
+
+  (String, IconData, Color) _meta(String status) => switch (status) {
+        'pending_assignment' || 'searching_driver' => (
+            'Tìm tài xế',
+            Icons.search_rounded,
+            AppColors.warning,
+          ),
+        'driver_accepted' => (
+            'Tài xế nhận đơn',
+            Icons.delivery_dining_rounded,
+            AppColors.info,
+          ),
+        'picked_up' || 'delivery_in_progress' => (
+            'Đang giao hàng',
+            Icons.local_shipping_rounded,
+            AppColors.accent,
+          ),
+        'delivered' => (
+            'Đã giao hàng',
+            Icons.check_circle_rounded,
+            AppColors.success,
+          ),
+        'cancelled' => (
+            'Đã hủy đơn',
+            Icons.cancel_rounded,
+            AppColors.error,
+          ),
+        _ => (
+            orderStatusLabels[status] ?? status,
+            Icons.circle_notifications_rounded,
+            orderStatusColor(status),
+          ),
+      };
+
+  String _shortTime(DateTime dt) {
+    final l = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(l.hour)}:${two(l.minute)} · ${two(l.day)}/${two(l.month)}';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final toLabel =
-        orderStatusLabels[transition.toStatus] ?? transition.toStatus;
-    final fromLabel = transition.fromStatus != null
-        ? (orderStatusLabels[transition.fromStatus] ?? transition.fromStatus!)
-        : 'Khởi tạo';
-    final color = orderStatusColor(transition.toStatus);
+    final (label, icon, color) = _meta(transition.toStatus);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+    return IntrinsicHeight(
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            margin: const EdgeInsets.only(top: 4),
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          SizedBox(
+            width: 30,
+            child: Column(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: .16),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: color.withValues(alpha: .45)),
+                  ),
+                  child: Icon(icon, color: color, size: 15),
+                ),
+                if (!isLast)
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      color: AppColors.textMuted.withValues(alpha: .22),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$fromLabel → $toLabel',
-                  style: GoogleFonts.inter(
-                    color: AppColors.textPrimary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
+            child: Padding(
+              padding: EdgeInsets.only(top: 5, bottom: isLast ? 2 : 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: GoogleFonts.inter(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  transition.createdAt.toLocal().toString().split('.')[0],
-                  style: GoogleFonts.inter(
-                      color: AppColors.textMuted, fontSize: 11),
-                ),
-                if (transition.reason != null &&
-                    transition.reason!.isNotEmpty) ...[
-                  const SizedBox(height: 3),
                   Text(
-                    transition.reason!,
+                    _shortTime(transition.createdAt),
                     style: GoogleFonts.inter(
-                        color: AppColors.textSecondary, fontSize: 12),
+                      color: AppColors.textMuted,
+                      fontSize: 11.5,
+                    ),
                   ),
                 ],
-              ],
+              ),
             ),
           ),
         ],
@@ -966,6 +1359,11 @@ class Order {
     this.pickupLongitude,
     this.deliveryLatitude,
     this.deliveryLongitude,
+    this.driverLatitude,
+    this.driverLongitude,
+    this.driverRating,
+    this.pickupProofImage,
+    this.deliveryProofImage,
   });
 
   final int id;
@@ -986,6 +1384,11 @@ class Order {
   final double? pickupLongitude;
   final double? deliveryLatitude;
   final double? deliveryLongitude;
+  final double? driverLatitude;
+  final double? driverLongitude;
+  final double? driverRating;
+  final String? pickupProofImage;
+  final String? deliveryProofImage;
 
   factory Order.fromJson(Map<String, dynamic> json) => Order(
         id: (json['id'] as num).toInt(),
@@ -1030,7 +1433,491 @@ class Order {
             (json['delivery_latitude'] ?? json['deliveryLatitude'] ?? '').toString()),
         deliveryLongitude: double.tryParse(
             (json['delivery_longitude'] ?? json['deliveryLongitude'] ?? '').toString()),
+        driverLatitude: double.tryParse(
+            (json['driver_latitude'] ?? json['driverLatitude'] ?? '').toString()),
+        driverLongitude: double.tryParse(
+            (json['driver_longitude'] ?? json['driverLongitude'] ?? '').toString()),
+        driverRating: double.tryParse(
+            (json['driver_rating'] ?? json['driverRating'] ?? '').toString()),
+        pickupProofImage: (json['pickup_proof_image'] ?? json['pickupProofImage']) as String?,
+        deliveryProofImage: (json['delivery_proof_image'] ?? json['deliveryProofImage']) as String?,
       );
+}
+
+class _CustomerLiveTrackScreen extends StatefulWidget {
+  const _CustomerLiveTrackScreen({
+    required this.orderId,
+    required this.initialOrder,
+  });
+
+  final int orderId;
+  final Order initialOrder;
+
+  @override
+  State<_CustomerLiveTrackScreen> createState() =>
+      _CustomerLiveTrackScreenState();
+}
+
+class _CustomerLiveTrackScreenState extends State<_CustomerLiveTrackScreen> {
+  final _auth = AuthService();
+  late Order _order = widget.initialOrder;
+  Timer? _poller;
+  bool _followDriver = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+    _poller = Timer.periodic(const Duration(seconds: 3), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _poller?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final data = await _auth.orderDetail(widget.orderId);
+      if (!mounted) return;
+      if (data['order'] != null) {
+        setState(() {
+          _order = Order.fromJson(data['order'] as Map<String, dynamic>);
+        });
+      }
+    } catch (_) {
+      // Keep last known position on transient network failure.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _order.currentStatus;
+    final statusLabel = orderStatusLabels[status] ?? status;
+    final statusColor = orderStatusColor(status);
+    final goingToPickup =
+        status == 'driver_accepted' || status == 'pickup_in_progress';
+    final hasDriverPos =
+        _order.driverLatitude != null && _order.driverLongitude != null;
+
+    return Scaffold(
+      backgroundColor: AppColors.surface,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Material(
+              color: AppColors.surfaceCard,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.arrow_back_rounded),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Hành trình giao hàng',
+                            style: GoogleFonts.inter(
+                              color: AppColors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            _order.orderNumber,
+                            style: GoogleFonts.inter(
+                              color: AppColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    StatusBadge(
+                      label: statusLabel,
+                      color: statusColor,
+                      small: true,
+                    ),
+                    IconButton(
+                      tooltip: 'Cập nhật ngay',
+                      onPressed: _refresh,
+                      icon: const Icon(Icons.refresh_rounded,
+                          color: AppColors.accent),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: DeliveryRouteCard(
+                pickupTitle: _order.pickupName ?? 'Điểm lấy hàng',
+                pickupAddress: _order.pickupAddress ?? '',
+                deliveryTitle: goingToPickup
+                    ? (_order.pickupName ?? 'Điểm lấy hàng')
+                    : (_order.deliveryName ?? 'Điểm giao hàng'),
+                deliveryAddress: goingToPickup
+                    ? (_order.pickupAddress ?? '')
+                    : (_order.deliveryAddress ?? ''),
+                status: status,
+                driverName: _order.driverName,
+                driverPlate: _order.driverPlate,
+                navigationPreview: true,
+                fillViewport: true,
+                pickupPinLabel: goingToPickup ? 'TÀI XẾ' : 'ĐIỂM LẤY',
+                deliveryPinLabel: goingToPickup ? 'ĐIỂM LẤY' : 'ĐIỂM GIAO',
+                pickupLatitude: goingToPickup
+                    ? _order.driverLatitude
+                    : _order.pickupLatitude,
+                pickupLongitude: goingToPickup
+                    ? _order.driverLongitude
+                    : _order.pickupLongitude,
+                deliveryLatitude: goingToPickup
+                    ? _order.pickupLatitude
+                    : _order.deliveryLatitude,
+                deliveryLongitude: goingToPickup
+                    ? _order.pickupLongitude
+                    : _order.deliveryLongitude,
+                driverLatitude: _order.driverLatitude,
+                driverLongitude: _order.driverLongitude,
+                followDriver: _followDriver && hasDriverPos,
+              ),
+            ),
+            Material(
+              color: AppColors.surfaceCard,
+              elevation: 8,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: AppDeco.iconBox(
+                            AppColors.accent.withValues(alpha: .15),
+                            radius: 12,
+                          ),
+                          child: const Icon(Icons.delivery_dining_rounded,
+                              color: AppColors.accent, size: 22),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _order.driverName?.trim().isNotEmpty == true
+                                    ? _order.driverName!
+                                    : 'Tài xế đang giao hàng',
+                                style: GoogleFonts.inter(
+                                  color: AppColors.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                [
+                                  if (_order.driverPlate != null &&
+                                      _order.driverPlate!.isNotEmpty)
+                                    _order.driverPlate!,
+                                  if (_order.driverRating != null)
+                                    '★ ${_order.driverRating!.toStringAsFixed(1)}',
+                                ].join(' • '),
+                                style: GoogleFonts.inter(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: hasDriverPos
+                              ? () => setState(
+                                  () => _followDriver = !_followDriver)
+                              : null,
+                          icon: Icon(
+                            _followDriver
+                                ? Icons.gps_fixed_rounded
+                                : Icons.gps_not_fixed_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _followDriver ? 'Đang bám xe' : 'Bám theo xe',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      goingToPickup
+                          ? 'Đang đến điểm lấy: ${_order.pickupAddress ?? ''}'
+                          : 'Đang giao đến: ${_order.deliveryAddress ?? ''}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DriverReviewCard extends StatefulWidget {
+  const _DriverReviewCard({
+    required this.orderId,
+    this.driverName,
+    this.driverPlate,
+    this.existingReview,
+    required this.onSubmitted,
+  });
+
+  final int orderId;
+  final String? driverName;
+  final String? driverPlate;
+  final Map<String, dynamic>? existingReview;
+  final ValueChanged<Map<String, dynamic>> onSubmitted;
+
+  @override
+  State<_DriverReviewCard> createState() => _DriverReviewCardState();
+}
+
+class _DriverReviewCardState extends State<_DriverReviewCard> {
+  final _auth = AuthService();
+  final _commentCtrl = TextEditingController();
+  int _rating = 5;
+  bool _submitting = false;
+
+  static const _quickTags = [
+    'Giao hàng nhanh',
+    'Tài xế thân thiện',
+    'Hàng hóa nguyên vẹn',
+    'Đúng giờ',
+  ];
+
+  @override
+  void dispose() {
+    _commentCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      final res = await _auth.submitOrderReview(
+        orderId: widget.orderId,
+        rating: _rating,
+        comment: _commentCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Đã gửi đánh giá!'),
+        ),
+      );
+      final review = res['review'] as Map<String, dynamic>? ??
+          {'rating': _rating, 'comment': _commentCtrl.text.trim()};
+      widget.onSubmitted(review);
+    } on AuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existingReview;
+    final driverInfo = [
+      if (widget.driverName != null && widget.driverName!.trim().isNotEmpty)
+        widget.driverName!.trim(),
+      if (widget.driverPlate != null && widget.driverPlate!.trim().isNotEmpty)
+        widget.driverPlate!.trim(),
+    ].join(' • ');
+
+    if (existing != null) {
+      final stars = (existing['rating'] as num?)?.toInt() ?? 5;
+      final comment = existing['comment']?.toString().trim() ?? '';
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: AppDeco.card(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.star_rounded, color: AppColors.gold, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Đánh giá tài xế của bạn',
+                    style: GoogleFonts.inter(
+                      color: AppColors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                StatusBadge(
+                  label: '$stars/5 ★',
+                  color: AppColors.success,
+                  small: true,
+                ),
+              ],
+            ),
+            if (driverInfo.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Tài xế: $driverInfo',
+                style: GoogleFonts.inter(
+                    color: AppColors.textSecondary, fontSize: 12.5),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: List.generate(
+                5,
+                (i) => Icon(
+                  i < stars ? Icons.star_rounded : Icons.star_border_rounded,
+                  color: AppColors.gold,
+                  size: 26,
+                ),
+              ),
+            ),
+            if (comment.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                '"$comment"',
+                style: GoogleFonts.inter(
+                  color: AppColors.textPrimary,
+                  fontSize: 13,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: AppDeco.card(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.rate_review_rounded,
+                  color: AppColors.gold, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Đánh giá tài xế',
+                  style: GoogleFonts.inter(
+                    color: AppColors.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (driverInfo.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Tài xế giao đơn: $driverInfo',
+              style: GoogleFonts.inter(
+                  color: AppColors.textSecondary, fontSize: 12.5),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(5, (index) {
+              final star = index + 1;
+              return IconButton(
+                onPressed: _submitting ? null : () => setState(() => _rating = star),
+                icon: Icon(
+                  star <= _rating
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
+                  color: AppColors.gold,
+                  size: 34,
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final tag in _quickTags)
+                ActionChip(
+                  label: Text(tag, style: const TextStyle(fontSize: 11.5)),
+                  onPressed: () {
+                    final current = _commentCtrl.text.trim();
+                    if (current.contains(tag)) return;
+                    _commentCtrl.text =
+                        current.isEmpty ? tag : '$current, $tag';
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _commentCtrl,
+            maxLines: 2,
+            maxLength: 500,
+            style: GoogleFonts.inter(color: AppColors.textPrimary, fontSize: 13),
+            decoration: const InputDecoration(
+              labelText: 'Nhận xét của bạn (không bắt buộc)',
+              hintText: 'Chia sẻ trải nghiệm giao hàng...',
+              counterText: '',
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _submitting ? null : _submit,
+            icon: _submitting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.send_rounded, size: 17),
+            label: const Text('Gửi đánh giá tài xế'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class StatusTransition {

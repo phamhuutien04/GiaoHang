@@ -250,7 +250,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         hintText: 'Có thể để trống rồi ghim trên bản đồ',
         prefixIcon: const Icon(Icons.map_outlined),
         suffixIcon: IconButton(
-          tooltip: 'Chọn trên OpenStreetMap',
+          tooltip: 'Chọn trên bản đồ',
           icon: const Icon(Icons.add_location_alt_outlined),
           onPressed: () => _pickOnMap(controller, label),
         ),
