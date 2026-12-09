@@ -182,7 +182,9 @@ class _DriverMapViewState extends State<_DriverMapView> {
       return;
     }
     _stopLiveNavigation();
-    final path = _routePoints.length >= 2 ? _routePoints : [start, end];
+    final path = _routePoints.length >= 2
+        ? List<MapCoordinates>.from(_routePoints)
+        : <MapCoordinates>[start, end];
     if (_simProgress >= 1.0) {
       _simProgress = 0;
     }
@@ -354,9 +356,8 @@ class _DriverMapViewState extends State<_DriverMapView> {
       _stopLiveNavigation();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          duration: const Duration(seconds: 6),
           content: Text(
-            res['message']?.toString() ?? 'Đã ghi nhận khách bom đơn.',
+            res['message']?.toString() ?? 'Đã ghi nhận bom đơn.',
           ),
         ),
       );
@@ -511,15 +512,26 @@ class _DriverMapViewState extends State<_DriverMapView> {
               (!goingToPickup && orderPickupLat != null && orderPickupLon != null
                   ? (latitude: orderPickupLat, longitude: orderPickupLon)
                   : null);
-          final distanceToTargetMeters =
-              effectiveDriverPos != null && hasDestination
-                  ? routeDistanceMeters(
-                      effectiveDriverPos.latitude,
-                      effectiveDriverPos.longitude,
-                      latitude,
-                      longitude,
-                    )
-                  : null;
+          final rawPinDist = effectiveDriverPos != null && hasDestination
+              ? routeDistanceMeters(
+                  effectiveDriverPos.latitude,
+                  effectiveDriverPos.longitude,
+                  latitude,
+                  longitude,
+                )
+              : null;
+          final roadEndDist = effectiveDriverPos != null &&
+                  _routePoints.length >= 2
+              ? routeDistanceMeters(
+                  effectiveDriverPos.latitude,
+                  effectiveDriverPos.longitude,
+                  _routePoints.last.latitude,
+                  _routePoints.last.longitude,
+                )
+              : null;
+          final distanceToTargetMeters = (rawPinDist != null && roadEndDist != null)
+              ? (roadEndDist < rawPinDist ? roadEndDist : rawPinDist)
+              : (rawPinDist ?? roadEndDist);
           final requires500m = currentStatus == 'driver_accepted' ||
               currentStatus == 'pickup_in_progress' ||
               currentStatus == 'delivery_in_progress';

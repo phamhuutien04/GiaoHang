@@ -381,7 +381,7 @@ class _ProofPhotoDialogState extends State<_ProofPhotoDialog> {
                 ? 'Chụp minh chứng giao món'
                 : 'Chụp minh chứng giao hàng'));
     final subtitle = widget.isBombReport
-        ? 'Tải ảnh chụp nhật ký gọi khách 3 lần trong vòng 10 phút. Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và vị trí.\n• Hoàn lại tiền đã trả cho quán vào ví (tối đa 1 đơn/ngày), shipper có thể tự xử lý phần ăn.'
+        ? 'Tải ảnh chụp nhật ký gọi khách 3 lần trong vòng 10 phút. Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và vị trí.'
         : (widget.isPickup
             ? (widget.isFood
                 ? 'Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và địa chỉ quán.'

@@ -652,10 +652,10 @@ router.post('/orders/:orderId/report-bomb', async (req, res, next) => {
     }
     await c.commit();
     const message = willCompensate
-      ? `Đã ghi nhận khách bom đơn! Đã hoàn ${refundedAmount.toLocaleString('vi-VN')} đ tiền đã trả cho quán vào ví (hạn mức 1 đơn/ngày). Shipper có thể tự xử lý phần ăn.`
+      ? `Đã ghi nhận bom đơn và hoàn ${refundedAmount.toLocaleString('vi-VN')} đ vào ví.`
       : (alreadyCompensatedToday
-          ? 'Đã ghi nhận khách bom đơn! Bạn đã nhận hỗ trợ bom đơn hôm nay (tối đa 1 đơn/ngày) nên đơn này không được cộng tiền hoàn.'
-          : 'Đã ghi nhận khách bom đơn.');
+          ? 'Đã ghi nhận bom đơn (đã hết hạn mức hoàn tiền 1 đơn/ngày).'
+          : 'Đã ghi nhận bom đơn.');
     return res.json({
       message,
       currentStatus: 'delivery_failed',
