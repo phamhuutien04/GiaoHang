@@ -265,9 +265,18 @@ class _DriverMapViewState extends State<_DriverMapView> {
           trip[isPickup ? 'pickupLatitude' : 'deliveryLatitude'], 90);
       final fallbackLon = _tripCoordinate(
           trip[isPickup ? 'pickupLongitude' : 'deliveryLongitude'], 180);
+      final isFood = !isRide &&
+          (trip['isFood'] == true ||
+              trip['businessId'] != null ||
+              (trip['packageDescription'] ?? '')
+                  .toString()
+                  .trim()
+                  .toLowerCase()
+                  .startsWith('[đặt đồ ăn'));
       final result = await showProofPhotoDialog(
         context,
         isPickup: isPickup,
+        isFood: isFood,
         orderCode: trip['orderCode']?.toString(),
         driverName: _driverName,
         address: trip[isPickup ? 'pickupAddress' : 'deliveryAddress']?.toString(),
@@ -305,6 +314,53 @@ class _DriverMapViewState extends State<_DriverMapView> {
         }
         _activity = _auth.driverActivity();
       });
+    } on AuthException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _advancing = false);
+    }
+  }
+
+  Future<void> _reportBombOrder(Map<String, dynamic> trip) async {
+    if (_advancing) return;
+    final id = (trip['id'] as num).toInt();
+    final pos = _simPosition ?? _position;
+    final fallbackLat = _tripCoordinate(trip['deliveryLatitude'], 90);
+    final fallbackLon = _tripCoordinate(trip['deliveryLongitude'], 180);
+    final result = await showProofPhotoDialog(
+      context,
+      isPickup: false,
+      isFood: true,
+      isBombReport: true,
+      orderCode: trip['orderCode']?.toString(),
+      driverName: _driverName,
+      address: trip['deliveryAddress']?.toString(),
+      latitude: pos?.latitude ?? fallbackLat,
+      longitude: pos?.longitude ?? fallbackLon,
+    );
+    if (result == null || !mounted) return;
+    setState(() => _advancing = true);
+    try {
+      final res = await _auth.reportFoodBombOrder(
+        id,
+        proofImageBase64: result.base64DataUrl,
+        note: result.note,
+      );
+      if (!mounted) return;
+      _stopSimulation(reset: true);
+      _stopLiveNavigation();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(
+            res['message']?.toString() ?? 'Đã ghi nhận khách bom đơn.',
+          ),
+        ),
+      );
+      widget.onDelivered();
     } on AuthException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -470,8 +526,16 @@ class _DriverMapViewState extends State<_DriverMapView> {
           final within500m = distanceToTargetMeters != null &&
               distanceToTargetMeters <= _arrivalRadiusMeters;
           final canAdvance = !requires500m || within500m;
+          final isFood = !isRide &&
+              (trip['isFood'] == true ||
+                  trip['businessId'] != null ||
+                  (trip['packageDescription'] ?? '')
+                      .toString()
+                      .trim()
+                      .toLowerCase()
+                      .startsWith('[đặt đồ ăn'));
           final contactRole = goingToPickup
-              ? (isRide ? 'Khách đặt xe' : 'Người gửi')
+              ? (isRide ? 'Khách đặt xe' : (isFood ? 'Quán ăn' : 'Người gửi'))
               : (isRide ? 'Khách đặt xe' : 'Người nhận');
           final rawContactName = goingToPickup
               ? (trip['pickupContactName'] ?? trip['customerName'])
@@ -483,6 +547,15 @@ class _DriverMapViewState extends State<_DriverMapView> {
               ? (trip['pickupContactPhone'] ?? trip['customerPhone'])
               : (trip['deliveryContactPhone'] ?? trip['customerPhone']);
           final contactPhone = rawContactPhone?.toString().trim() ?? '';
+          final codAmount = (trip['codAmount'] as num?)?.toDouble() ?? 0;
+          final shopPayoutAmount =
+              (trip['shopPayoutAmount'] as num?)?.toDouble() ?? 0;
+          final customerCollectAmount =
+              (trip['customerCollectAmount'] as num?)?.toDouble() ?? codAmount;
+          final paymentMethod =
+              (trip['paymentMethod'] ?? 'cod').toString().toLowerCase();
+          String fmtVnd(double v) =>
+              '${v.round().toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ';
           final nearby = startLat != null &&
               startLon != null &&
               hasDestination &&
@@ -492,20 +565,28 @@ class _DriverMapViewState extends State<_DriverMapView> {
             'driver_accepted' => (
                 step: isRide
                     ? 'Bước 1/4 · Đang đến điểm đón'
-                    : 'Bước 1/4 · Đang đến điểm lấy',
+                    : (isFood
+                        ? 'Bước 1/4 · Đang đến quán lấy món'
+                        : 'Bước 1/4 · Đang đến điểm lấy'),
                 label: isRide
                     ? 'Xác nhận đã đến điểm đón'
-                    : 'Xác nhận đã đến điểm lấy',
+                    : (isFood
+                        ? 'Xác nhận đã đến quán'
+                        : 'Xác nhận đã đến điểm lấy'),
                 icon: Icons.where_to_vote_rounded,
                 color: AppColors.accent,
               ),
             'pickup_in_progress' => (
                 step: isRide
                     ? 'Bước 2/4 · Đã đến điểm đón'
-                    : 'Bước 2/4 · Đã đến điểm lấy',
+                    : (isFood
+                        ? 'Bước 2/4 · Đã đến quán lấy món'
+                        : 'Bước 2/4 · Đã đến điểm lấy'),
                 label: isRide
                     ? 'Xác nhận đã đón khách'
-                    : 'Chụp minh chứng & Lấy hàng',
+                    : (isFood
+                        ? 'Chụp minh chứng & Lấy món'
+                        : 'Chụp minh chứng & Lấy hàng'),
                 icon: isRide
                     ? Icons.person_pin_circle_rounded
                     : Icons.camera_alt_rounded,
@@ -514,20 +595,30 @@ class _DriverMapViewState extends State<_DriverMapView> {
             'picked_up' => (
                 step: isRide
                     ? 'Bước 3/4 · Đã đón khách'
-                    : 'Bước 3/4 · Đã lấy hàng',
-                label: isRide ? 'Bắt đầu chở khách' : 'Bắt đầu đi giao hàng',
+                    : (isFood
+                        ? 'Bước 3/4 · Đã lấy món tại quán'
+                        : 'Bước 3/4 · Đã lấy hàng'),
+                label: isRide
+                    ? 'Bắt đầu chở khách'
+                    : (isFood ? 'Bắt đầu đi giao món' : 'Bắt đầu đi giao hàng'),
                 icon: isRide
                     ? Icons.two_wheeler_rounded
-                    : Icons.local_shipping_rounded,
+                    : (isFood
+                        ? Icons.restaurant_rounded
+                        : Icons.local_shipping_rounded),
                 color: AppColors.accent,
               ),
             'delivery_in_progress' => (
                 step: isRide
                     ? 'Bước 4/4 · Đang chở khách'
-                    : 'Bước 4/4 · Đang đến điểm giao',
+                    : (isFood
+                        ? 'Bước 4/4 · Đang giao món cho khách'
+                        : 'Bước 4/4 · Đang đến điểm giao'),
                 label: isRide
                     ? 'Hoàn tất chuyến xe'
-                    : 'Chụp minh chứng & Giao thành công',
+                    : (isFood
+                        ? 'Chụp minh chứng & Giao món thành công'
+                        : 'Chụp minh chứng & Giao thành công'),
                 icon: Icons.verified_rounded,
                 color: AppColors.success,
               ),
@@ -561,14 +652,71 @@ class _DriverMapViewState extends State<_DriverMapView> {
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                            Text(endpointLabel,
-                                style: const TextStyle(
-                                    fontSize: 16, fontWeight: FontWeight.w700)),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(endpointLabel,
+                                    style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700)),
+                                if (isFood &&
+                                    (trip['orderCode'] ?? '')
+                                        .toString()
+                                        .trim()
+                                        .isNotEmpty)
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () {
+                                      final code =
+                                          trip['orderCode'].toString().trim();
+                                      Clipboard.setData(
+                                          ClipboardData(text: code));
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                            content:
+                                                Text('Đã sao chép mã đơn: $code')),
+                                      );
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.gold
+                                            .withValues(alpha: .16),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: AppColors.gold
+                                              .withValues(alpha: .5),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(Icons.restaurant_rounded,
+                                              size: 13, color: AppColors.gold),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'Mã đơn: ${trip['orderCode']}',
+                                            style: GoogleFonts.inter(
+                                              color: AppColors.gold,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                             if (address.trim().isNotEmpty)
                               Text(address,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: AppColors.textSecondary,
                                       fontSize: 12)),
                           ])),
@@ -678,7 +826,7 @@ class _DriverMapViewState extends State<_DriverMapView> {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                         child: Text(info,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: AppColors.textSecondary, fontSize: 12)),
                       )),
                 if (stepMeta != null)
@@ -714,6 +862,84 @@ class _DriverMapViewState extends State<_DriverMapView> {
                                     ),
                                   ),
                                 ),
+                                if (isFood && goingToPickup && shopPayoutAmount > 0)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.accent
+                                          .withValues(alpha: .16),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: AppColors.accent
+                                            .withValues(alpha: .45),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'Trả quán: ${fmtVnd(shopPayoutAmount)}',
+                                      style: GoogleFonts.inter(
+                                        color: AppColors.accent,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  )
+                                else if (isFood && !goingToPickup)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: (paymentMethod == 'wallet' ||
+                                                  customerCollectAmount <= 0
+                                              ? AppColors.success
+                                              : AppColors.gold)
+                                          .withValues(alpha: .16),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: (paymentMethod == 'wallet' ||
+                                                    customerCollectAmount <= 0
+                                                ? AppColors.success
+                                                : AppColors.gold)
+                                            .withValues(alpha: .45),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      paymentMethod == 'wallet' ||
+                                              customerCollectAmount <= 0
+                                          ? 'Đã trả Ví · 0 đ'
+                                          : 'Thu khách: ${fmtVnd(customerCollectAmount)}',
+                                      style: GoogleFonts.inter(
+                                        color: paymentMethod == 'wallet' ||
+                                                customerCollectAmount <= 0
+                                            ? AppColors.success
+                                            : AppColors.gold,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  )
+                                else if (!isRide && !isFood && codAmount > 0)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          AppColors.gold.withValues(alpha: .16),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: AppColors.gold
+                                            .withValues(alpha: .45),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'COD: ${fmtVnd(codAmount)}',
+                                      style: GoogleFonts.inter(
+                                        color: AppColors.gold,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
                               ],
                             ),
                             if (contactPhone.isNotEmpty) ...[
@@ -777,7 +1003,7 @@ class _DriverMapViewState extends State<_DriverMapView> {
                                       tooltip: 'Sao chép SĐT',
                                       visualDensity: VisualDensity.compact,
                                       onPressed: () => _copyPhone(contactPhone),
-                                      icon: const Icon(
+                                      icon: Icon(
                                         Icons.copy_rounded,
                                         size: 17,
                                         color: AppColors.textSecondary,
@@ -883,7 +1109,7 @@ class _DriverMapViewState extends State<_DriverMapView> {
                                       onPressed: () => setState(() {
                                         _stopSimulation(reset: true);
                                       }),
-                                      icon: const Icon(Icons.replay_rounded,
+                                      icon: Icon(Icons.replay_rounded,
                                           size: 20,
                                           color: AppColors.textSecondary),
                                     ),
@@ -913,17 +1139,47 @@ class _DriverMapViewState extends State<_DriverMapView> {
                                   : Icon(canAdvance
                                       ? stepMeta.icon
                                       : Icons.lock_clock_rounded),
-                              label: Text(
-                                canAdvance
-                                    ? stepMeta.label
-                                    : (distanceToTargetMeters != null
-                                        ? 'Cần vào phạm vi 500m (còn ${_formatDistance(distanceToTargetMeters)})'
-                                        : 'Cần vào phạm vi 500m để xác nhận'),
-                                style: GoogleFonts.inter(
-                                  fontWeight: FontWeight.w800,
+                                label: Text(
+                                  canAdvance
+                                      ? stepMeta.label
+                                      : (distanceToTargetMeters != null
+                                          ? 'Cần vào phạm vi 500m (còn ${_formatDistance(distanceToTargetMeters)})'
+                                          : 'Cần vào phạm vi 500m để xác nhận'),
+                                  style: GoogleFonts.inter(
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
-                            ),
+                              if (isFood &&
+                                  (currentStatus == 'picked_up' ||
+                                      currentStatus ==
+                                          'delivery_in_progress')) ...[
+                                const SizedBox(height: 8),
+                                OutlinedButton.icon(
+                                  onPressed: _advancing
+                                      ? null
+                                      : () => _reportBombOrder(trip),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.error,
+                                    side: BorderSide(
+                                      color: AppColors.error
+                                          .withValues(alpha: .65),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 11),
+                                  ),
+                                  icon: const Icon(
+                                      Icons.report_problem_outlined,
+                                      size: 18),
+                                  label: Text(
+                                    'Khách bom đơn (chụp 3 cuộc gọi / 10p)',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
                           ],
                         ),
                       ),

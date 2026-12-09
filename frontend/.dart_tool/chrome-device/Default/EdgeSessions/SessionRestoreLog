@@ -11,3 +11,24 @@
 {"logTime": "1209/014513", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441122298431637, for SessionType SessionRestore"}
 {"logTime": "1209/014538", "level": "INFO", "location": "chrome\\browser\\sessions\\session_service_log.cc:326 EdgeLogSessionServiceMessage", "message": "SessionService exit: 1 tabs, 1 windows across the session."}
 {"logTime": "1209/014538", "level": "INFO", "location": "chrome\\browser\\sessions\\edge_exit_type_tracker.cc:192 SetExitTypeInternal", "message": "Clearing autorestore crash exit count for profile"}
+{"logTime": "1209/141906", "session": "START"}
+{"logTime": "1209/141906", "level": "INFO", "location": "chrome\\browser\\sessions\\session_service_log.cc:326 EdgeLogSessionServiceMessage", "message": "SessionServiceEvent: kStart - {\r\n   \"crashed\": false,\r\n   \"type\": 0\r\n}\r\n"}
+{"logTime": "1209/141906", "level": "INFO", "location": "chrome\\browser\\ui\\startup\\startup_browser_creator_impl.cc:450 EdgeLogLastSessionExitTypeOnStartup", "message": "Previous Session Exit Type: PreviousSessionExitType::kNormalBrowserShutDown"}
+{"logTime": "1209/141906", "level": "INFO", "location": "chrome\\browser\\ui\\startup\\startup_browser_creator_impl.cc:1746 DetermineURLsAndLaunch", "message": "Startup Preference: 0"}
+{"logTime": "1209/141906", "level": "INFO", "location": "chrome\\browser\\ui\\startup\\startup_browser_creator_impl.cc:1748 DetermineURLsAndLaunch", "message": "Browser Open Behavior: 0"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441269863295566, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441268975925171, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441266031394339, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441264418629585, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441256079205733, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441254313010216, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441223476229140, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441219795070931, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441219529425732, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441125720665393, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441125268258265, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441124831476558, for SessionType SessionRestore"}
+{"logTime": "1209/141908", "level": "INFO", "location": "components\\sessions\\core\\command_storage_manager.cc:644 operator()", "message": "Delete session file Session_13441122298431637, for SessionType SessionRestore"}
+{"logTime": "1209/150104", "level": "INFO", "location": "chrome\\browser\\sessions\\edge_exit_type_tracker.cc:192 SetExitTypeInternal", "message": "Clearing autorestore crash exit count for profile"}
+{"logTime": "1209/150104", "level": "INFO", "location": "chrome\\browser\\sessions\\session_service_log.cc:326 EdgeLogSessionServiceMessage", "message": "SessionService exit: 1 tabs, 1 windows across the session."}
+{"logTime": "1209/150104", "session": "END"}

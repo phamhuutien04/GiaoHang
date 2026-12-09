@@ -222,7 +222,7 @@ class _PlaceSearchDialogState extends State<PlaceSearchDialog> {
               ),
             Expanded(
               child: !_searched
-                  ? const Center(
+                  ? Center(
                       child: Text(
                         'Nhập tên đường, địa danh hoặc khu vực rồi bấm "Tìm" để điền nhanh địa chỉ & tọa độ.',
                         textAlign: TextAlign.center,
@@ -231,7 +231,7 @@ class _PlaceSearchDialogState extends State<PlaceSearchDialog> {
                       ),
                     )
                   : _results.isEmpty && !_loading
-                      ? const Center(
+                      ? Center(
                           child: Text(
                             'Không tìm thấy địa điểm phù hợp.\nHãy thử từ khóa ngắn gọn hơn (VD: tên xã/phường, tỉnh).',
                             textAlign: TextAlign.center,

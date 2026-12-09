@@ -1,7 +1,430 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
+
+/// Reusable PayOS / VNPay deposit flow callable from both Customer WalletScreen
+/// and Shipper _DriverWalletPanel.
+Future<void> showWalletDepositFlow(
+  BuildContext context, {
+  required AuthService auth,
+  required VoidCallback onSuccess,
+}) async {
+  String fmtVnd(num amount) {
+    final s = amount.round().toString();
+    return '${s.replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ';
+  }
+
+  final amountCtrl = TextEditingController();
+
+  Widget quickChip(String label, double amount) => InkWell(
+        onTap: () => amountCtrl.text = amount.toStringAsFixed(0),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+                color: const Color(0xFF7B2FFF).withValues(alpha: .35)),
+          ),
+          child: Text(label,
+              style: GoogleFonts.inter(
+                  fontSize: 12,
+                  color: const Color(0xFF7B2FFF),
+                  fontWeight: FontWeight.w600)),
+        ),
+      );
+
+  final pickedAmount = await showDialog<double>(
+    context: context,
+    builder: (dialogCtx) => AlertDialog(
+      backgroundColor: AppColors.surfaceElevated,
+      title: Text('Nạp tiền vào ví',
+          style: GoogleFonts.inter(
+              fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Nhập số tiền cần nạp (10,000đ - 500,000,000đ)',
+              style: GoogleFonts.inter(
+                  fontSize: 13, color: AppColors.textSecondary)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: amountCtrl,
+            keyboardType: TextInputType.number,
+            style: GoogleFonts.inter(color: AppColors.textPrimary),
+            decoration: InputDecoration(
+              labelText: 'Số tiền (VNĐ)',
+              hintText: 'VD: 50000',
+              prefixIcon: const Icon(Icons.attach_money),
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              quickChip('20,000đ', 20000),
+              quickChip('50,000đ', 50000),
+              quickChip('100,000đ', 100000),
+              quickChip('200,000đ', 200000),
+              quickChip('500,000đ', 500000),
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogCtx),
+          child: Text('Hủy',
+              style: GoogleFonts.inter(color: AppColors.textSecondary)),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final amount = double.tryParse(amountCtrl.text.trim());
+            if (amount != null && amount >= 10000 && amount <= 500000000) {
+              Navigator.pop(dialogCtx, amount);
+            } else {
+              ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                const SnackBar(content: Text('Số tiền không hợp lệ')),
+              );
+            }
+          },
+          style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF7B2FFF),
+              foregroundColor: Colors.white),
+          child: Text('Tạo mã QR',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
+        ),
+      ],
+    ),
+  );
+  amountCtrl.dispose();
+  if (pickedAmount == null || !context.mounted) return;
+
+  // Create payment QR request
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const Center(child: CircularProgressIndicator()),
+  );
+  Map<String, dynamic> result;
+  try {
+    result = await auth.createDeposit(pickedAmount, provider: 'payos');
+  } catch (e) {
+    if (context.mounted) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Lỗi: $e')));
+    }
+    return;
+  }
+  if (!context.mounted) return;
+  Navigator.pop(context); // close loading
+
+  final vietQrImageUrl = result['vietQrImageUrl'] as String?;
+  final qrImageBase64 = result['qrImageBase64'] as String?;
+  Uint8List? qrBytes;
+  if (qrImageBase64 != null && qrImageBase64.isNotEmpty) {
+    try {
+      qrBytes = base64Decode(qrImageBase64);
+    } catch (_) {}
+  }
+  final bankInfo = result['bankInfo'] as Map<String, dynamic>?;
+  final txnRef = (result['txnRef'] ?? '').toString();
+  final mode = (result['mode'] ?? '').toString();
+  final isLiveQr = mode == 'payos_live';
+  Timer? poller;
+  var confirming = false;
+  String? statusHint;
+
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogCtx) => StatefulBuilder(
+      builder: (dialogCtx, setDialogState) {
+        Future<void> checkPayment({bool silent = false}) async {
+          if (confirming || txnRef.isEmpty) return;
+          if (!silent) {
+            setDialogState(() {
+              confirming = true;
+              statusHint = null;
+            });
+          }
+          try {
+            final res = await auth.confirmDeposit(txnRef, provider: 'payos');
+            final paid = res['paid'] == true;
+            if (paid) {
+              poller?.cancel();
+              if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      res['message']?.toString() ??
+                          'Đã cộng tiền vào ví thành công!',
+                    ),
+                  ),
+                );
+                onSuccess();
+              }
+            } else if (!silent && dialogCtx.mounted) {
+              setDialogState(() {
+                confirming = false;
+                statusHint = res['message']?.toString() ??
+                    'Chưa ghi nhận giao dịch chuyển khoản. Vui lòng thử lại sau ít giây.';
+              });
+            }
+          } catch (e) {
+            if (!silent && dialogCtx.mounted) {
+              setDialogState(() {
+                confirming = false;
+                statusHint = e.toString();
+              });
+            }
+          }
+        }
+
+        if (isLiveQr && poller == null) {
+          poller = Timer.periodic(
+            const Duration(seconds: 4),
+            (_) => checkPayment(silent: true),
+          );
+        }
+
+        return AlertDialog(
+          backgroundColor: AppColors.surfaceElevated,
+          title: Text(
+            'Quét mã QR chuyển khoản',
+            style: GoogleFonts.inter(
+                fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+          ),
+          scrollable: true,
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (qrBytes != null ||
+                    (vietQrImageUrl != null && vietQrImageUrl.isNotEmpty)) ...[
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                          color: AppColors.accent.withValues(alpha: .4)),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: qrBytes != null
+                          ? Image.memory(
+                              qrBytes,
+                              width: 240,
+                              height: 280,
+                              fit: BoxFit.contain,
+                            )
+                          : Image.network(
+                              vietQrImageUrl!,
+                              width: 240,
+                              height: 280,
+                              fit: BoxFit.contain,
+                              webHtmlElementStrategy:
+                                  WebHtmlElementStrategy.prefer,
+                              loadingBuilder: (_, child, progress) =>
+                                  progress == null
+                                      ? child
+                                      : const SizedBox(
+                                          width: 240,
+                                          height: 240,
+                                          child: Center(
+                                            child: CircularProgressIndicator(
+                                                color: AppColors.accent),
+                                          ),
+                                        ),
+                              errorBuilder: (_, __, ___) => const SizedBox(
+                                width: 240,
+                                height: 160,
+                                child: Center(
+                                  child: Text(
+                                    'Không tải được ảnh mã QR.\nVui lòng kiểm tra kết nối mạng.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                        color: Colors.black54, fontSize: 12),
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (bankInfo != null) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Số tiền: ${fmtVnd(pickedAmount)}',
+                            style: GoogleFonts.inter(
+                              color: AppColors.accent,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          if ((bankInfo['accountNumber'] ?? '')
+                              .toString()
+                              .isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'STK: ${bankInfo['accountNumber']} · ${bankInfo['accountName'] ?? ''}',
+                                    style: GoogleFonts.inter(
+                                      color: AppColors.textPrimary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Sao chép STK',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () async {
+                                    await Clipboard.setData(ClipboardData(
+                                        text: bankInfo['accountNumber']
+                                            .toString()));
+                                    if (dialogCtx.mounted) {
+                                      ScaffoldMessenger.of(dialogCtx)
+                                          .showSnackBar(const SnackBar(
+                                              content:
+                                                  Text('Đã sao chép số tài khoản')));
+                                    }
+                                  },
+                                  icon: const Icon(Icons.copy_rounded, size: 16),
+                                ),
+                              ],
+                            ),
+                          ],
+                          if ((bankInfo['transferContent'] ?? '')
+                              .toString()
+                              .isNotEmpty)
+                            Text(
+                              'Nội dung CK: ${bankInfo['transferContent']}',
+                              style: GoogleFonts.inter(
+                                color: AppColors.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Text(
+                    'Mở app ngân hàng quét mã QR trên — ví tự động cộng tiền ngay sau khi chuyển khoản thành công.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(
+                      color: AppColors.success,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ] else ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.accent.withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                          color: AppColors.accent.withValues(alpha: .35)),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          fmtVnd(pickedAmount),
+                          style: GoogleFonts.inter(
+                            color: AppColors.accent,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Mã GD: $txnRef',
+                          style: GoogleFonts.inter(
+                            color: AppColors.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (statusHint != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    statusHint!,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(
+                      color: AppColors.warning,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: confirming
+                  ? null
+                  : () {
+                      poller?.cancel();
+                      Navigator.pop(dialogCtx);
+                      onSuccess();
+                    },
+              child: Text('Đóng',
+                  style: GoogleFonts.inter(color: AppColors.textSecondary)),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.success,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: confirming ? null : () => checkPayment(),
+              icon: confirming
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.check_circle_rounded, size: 18),
+              label: Text(
+                  confirming ? 'Đang kiểm tra...' : 'Tôi đã chuyển khoản'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  poller?.cancel();
+}
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
@@ -13,6 +436,7 @@ class WalletScreen extends StatefulWidget {
 class _WalletScreenState extends State<WalletScreen> {
   final _auth = AuthService();
   Future<Map<String, dynamic>>? _walletFuture;
+  Future<Map<String, dynamic>>? _coinsFuture;
   Future<List<dynamic>>? _banksFuture;
   Future<List<dynamic>>? _withdrawalsFuture;
 
@@ -20,6 +444,7 @@ class _WalletScreenState extends State<WalletScreen> {
   void initState() {
     super.initState();
     _walletFuture = _loadWallet();
+    _coinsFuture = _auth.getCoins().catchError((_) => <String, dynamic>{});
     _banksFuture = _auth.walletBankAccounts();
     _withdrawalsFuture = _auth.walletWithdrawals();
   }
@@ -34,6 +459,7 @@ class _WalletScreenState extends State<WalletScreen> {
 
   void _refresh() => setState(() {
         _walletFuture = _loadWallet();
+        _coinsFuture = _auth.getCoins().catchError((_) => <String, dynamic>{});
         _banksFuture = _auth.walletBankAccounts();
         _withdrawalsFuture = _auth.walletWithdrawals();
       });
@@ -375,149 +801,11 @@ class _WalletScreenState extends State<WalletScreen> {
     }
   }
 
-  Future<void> _showDepositDialog() async {
-    final amountCtrl = TextEditingController();
-    final result = await showDialog<double>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.surfaceElevated,
-        title: Text('Nạp tiền vào ví', style: GoogleFonts.inter(fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Nhập số tiền cần nạp (10,000đ - 500,000,000đ)', 
-              style: GoogleFonts.inter(fontSize: 13, color: AppColors.textSecondary)),
-            const SizedBox(height: 16),
-            TextField(
-              controller: amountCtrl,
-              keyboardType: TextInputType.number,
-              style: GoogleFonts.inter(color: AppColors.textPrimary),
-              decoration: InputDecoration(
-                labelText: 'Số tiền (VNĐ)',
-                hintText: 'VD: 100000',
-                prefixIcon: const Icon(Icons.attach_money),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _buildQuickAmount('50,000đ', 50000, amountCtrl),
-                _buildQuickAmount('100,000đ', 100000, amountCtrl),
-                _buildQuickAmount('200,000đ', 200000, amountCtrl),
-                _buildQuickAmount('500,000đ', 500000, amountCtrl),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Hủy', style: GoogleFonts.inter(color: AppColors.textSecondary)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final amount = double.tryParse(amountCtrl.text.trim());
-              if (amount != null && amount >= 10000 && amount <= 500000000) {
-                Navigator.pop(context, amount);
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Số tiền không hợp lệ')),
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF7B2FFF)),
-            child: Text('Tiếp tục', style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
-          ),
-        ],
-      ),
-    );
-
-    if (result != null) {
-      await _processDeposit(result);
-    }
-  }
-
-  Widget _buildQuickAmount(String label, double amount, TextEditingController ctrl) {
-    return InkWell(
-      onTap: () => ctrl.text = amount.toStringAsFixed(0),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFF7B2FFF).withOpacity(0.3)),
-        ),
-        child: Text(label, style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF7B2FFF), fontWeight: FontWeight.w600)),
-      ),
-    );
-  }
-
-  Future<void> _processDeposit(double amount) async {
-    try {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const Center(child: CircularProgressIndicator()),
+  Future<void> _showDepositDialog() => showWalletDepositFlow(
+        context,
+        auth: _auth,
+        onSuccess: _refresh,
       );
-
-      final result = await _auth.createDeposit(amount);
-      Navigator.pop(context); // Close loading
-
-      final paymentUrl = result['paymentUrl'] as String?;
-      if (paymentUrl != null) {
-        // Hiển thị dialog với link thanh toán
-        showDialog(
-          context: context,
-          builder: (_) => AlertDialog(
-            backgroundColor: AppColors.surfaceElevated,
-            title: Text('Chuyển đến VNPay', style: GoogleFonts.inter(fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.payment, size: 64, color: Color(0xFF7B2FFF)),
-                const SizedBox(height: 16),
-                Text(
-                  'Vui lòng sao chép link bên dưới và dán vào trình duyệt để thanh toán qua VNPay',
-                  style: GoogleFonts.inter(fontSize: 13, color: AppColors.textSecondary),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: SelectableText(
-                    paymentUrl,
-                    style: GoogleFonts.robotoMono(fontSize: 11, color: AppColors.textPrimary),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  _refresh();
-                },
-                child: Text('Đóng', style: GoogleFonts.inter(color: AppColors.textSecondary)),
-              ),
-            ],
-          ),
-        );
-      }
-    } catch (e) {
-      Navigator.pop(context); // Close loading
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Lỗi: $e')),
-      );
-    }
-  }
 
   String _formatVnd(num amount) {
     final s = amount.round().toString();
@@ -533,7 +821,7 @@ class _WalletScreenState extends State<WalletScreen> {
         backgroundColor: AppColors.surface,
       ),
       body: Container(
-        decoration: const BoxDecoration(gradient: AppGradients.background),
+        decoration: BoxDecoration(gradient: AppGradients.background),
         child: FutureBuilder<Map<String, dynamic>>(
           future: _walletFuture,
           builder: (context, snapshot) {
@@ -627,6 +915,121 @@ class _WalletScreenState extends State<WalletScreen> {
                         ),
                       ],
                     ),
+                  ),
+
+                  const SizedBox(height: 18),
+
+                  // ── Xu thưởng tích lũy (10.000đ = 1 xu) ──
+                  FutureBuilder<Map<String, dynamic>>(
+                    future: _coinsFuture,
+                    builder: (context, coinSnap) {
+                      final data = coinSnap.data ?? const {};
+                      final coins = (data['coins'] as num?)?.toInt() ?? 0;
+                      final coinTxns =
+                          (data['transactions'] as List<dynamic>?) ?? const [];
+                      return Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: AppDeco.card(radius: 18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 42,
+                                  height: 42,
+                                  decoration: AppDeco.iconBox(
+                                    AppColors.gold.withValues(alpha: .16),
+                                    radius: 12,
+                                  ),
+                                  child: const Icon(
+                                    Icons.monetization_on_rounded,
+                                    color: AppColors.gold,
+                                    size: 24,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '$coins Xu thưởng',
+                                        style: GoogleFonts.inter(
+                                          color: AppColors.textPrimary,
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Hoàn xu mỗi đơn giao hàng, đặt xe & đồ ăn (10.000đ = 1 xu) · Bật dùng Xu khi đặt đơn để trừ tiền trực tiếp',
+                                        style: GoogleFonts.inter(
+                                          color: AppColors.textSecondary,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (coinTxns.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              Divider(
+                                  height: 1,
+                                  color:
+                                      AppColors.textMuted.withValues(alpha: .2)),
+                              const SizedBox(height: 8),
+                              ...coinTxns.take(4).map((raw) {
+                                final t = raw as Map<String, dynamic>;
+                                final isEarn = t['type'] == 'earn';
+                                final c = (t['coins'] as num?)?.toInt() ?? 0;
+                                return Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 4),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        isEarn
+                                            ? Icons.add_circle_outline_rounded
+                                            : Icons.swap_horiz_rounded,
+                                        size: 15,
+                                        color: isEarn
+                                            ? AppColors.gold
+                                            : AppColors.accent,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          (t['description'] ?? '').toString(),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.inter(
+                                            color: AppColors.textSecondary,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        '${isEarn ? '+' : '-'}$c xu',
+                                        style: GoogleFonts.inter(
+                                          color: isEarn
+                                              ? AppColors.gold
+                                              : AppColors.accent,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
                   ),
 
                   const SizedBox(height: 22),
@@ -880,7 +1283,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       child: Center(
                         child: Column(
                           children: [
-                            const Icon(Icons.receipt_long_outlined, size: 48, color: AppColors.textSecondary),
+                            Icon(Icons.receipt_long_outlined, size: 48, color: AppColors.textSecondary),
                             const SizedBox(height: 12),
                             Text(
                               'Chưa có giao dịch nào',

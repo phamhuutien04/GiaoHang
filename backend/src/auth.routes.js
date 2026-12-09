@@ -53,11 +53,19 @@ router.post('/register', async (req, res, next) => {
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body.password === 'string' ? req.body.password : '';
     const phone = typeof req.body.phone === 'string' ? req.body.phone.trim() : '';
+    const requestedRole = req.body.role == null ? 'customer' : String(req.body.role).trim().toLowerCase();
     if (req.body.registerAsAdmin === true || req.body.driverApplication != null ||
-        (req.body.role != null && req.body.role !== 'customer')) {
-      return res.status(400).json({ message: 'Chỉ hỗ trợ đăng ký tài khoản khách hàng.' });
+        !['customer', 'business'].includes(requestedRole)) {
+      return res.status(400).json({ message: 'Chỉ hỗ trợ đăng ký tài khoản khách hàng hoặc người bán hàng (business).' });
     }
-    const role = 'customer';
+    const role = requestedRole;
+    const businessName = typeof req.body.businessName === 'string' ? req.body.businessName.trim() : '';
+    const taxCode = typeof req.body.taxCode === 'string' ? req.body.taxCode.trim() : '';
+    const shopAddress = typeof req.body.shopAddress === 'string' ? req.body.shopAddress.trim() : '';
+    const shopCategory = 'food';
+    if (role === 'business' && (!businessName || businessName.length > 180 || taxCode.length > 32 || shopAddress.length > 255)) {
+      return res.status(400).json({ message: 'Vui lòng nhập tên cửa hàng / doanh nghiệp hợp lệ.' });
+    }
     const addressLine = typeof req.body.addressLine === 'string' ? req.body.addressLine.trim() : '';
     const province = typeof req.body.province === 'string' ? req.body.province.trim() : '';
     const ward = typeof req.body.ward === 'string' ? req.body.ward.trim() : '';
@@ -81,7 +89,25 @@ router.post('/register', async (req, res, next) => {
       'INSERT INTO users (full_name, email, password_hash, phone, role) VALUES (?, ?, ?, ?, ?)',
       [fullName, email, passwordHash, phone, role],
     );
-    if (hasAddress) {
+    if (role === 'business') {
+      await connection.execute(
+        "INSERT INTO businesses (owner_user_id, business_name, tax_code, phone, status) VALUES (?, ?, ?, ?, 'pending')",
+        [result.insertId, businessName, taxCode || null, phone],
+      );
+      if (shopAddress) {
+        const parts = shopAddress.split(',').map(p => p.trim()).filter(Boolean);
+        const shopCity = (typeof req.body.shopProvince === 'string' && req.body.shopProvince.trim())
+          ? req.body.shopProvince.trim().slice(0, 100)
+          : ((parts.length >= 2 ? parts[parts.length - 1] : 'Việt Nam').slice(0, 100));
+        const shopWard = parts.length >= 3 ? parts[parts.length - 2].slice(0, 100) : null;
+        await connection.execute(
+          `INSERT INTO addresses
+           (user_id, label, contact_name, contact_phone, address_line, ward, district, city, is_default, note)
+           VALUES (?, 'Cửa hàng', ?, ?, ?, ?, NULL, ?, 1, ?)`,
+          [result.insertId, businessName, phone, shopAddress, shopWard, shopCity, 'Danh mục: Đồ ăn & Nước uống'],
+        );
+      }
+    } else if (hasAddress) {
       await connection.execute(
         `INSERT INTO addresses
          (user_id, label, contact_name, contact_phone, address_line, ward, district, city, is_default, note)

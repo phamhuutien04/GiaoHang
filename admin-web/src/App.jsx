@@ -241,13 +241,14 @@ function Withdrawals({ data, search, setSearch, review }) { const rows = filter(
 function Businesses({ inspect, data, search, setSearch, update }) { const rows = filter(readArray(data.businesses, 'businesses'), search, ['businessName', 'taxCode', 'ownerName', 'ownerEmail', 'status']); return <><Toolbar search={search} setSearch={setSearch} count={rows.length} noun="doanh nghiệp" /><div className="data-card"><Table rows={rows} columns={[['DOANH NGHIỆP', r => <div><strong>{r.businessName}</strong><small className="d-block">MST: {r.taxCode || '—'}</small></div>], ['ĐẠI DIỆN', r => <div><strong>{r.ownerName}</strong><small className="d-block">{r.ownerEmail}</small></div>], ['ĐIỆN THOẠI', r => r.phone || '—'], ['NGÀY TẠO', r => date(r.createdAt)], ['TRẠNG THÁI', r => <select aria-label="Trạng thái doanh nghiệp" className="form-select form-select-sm status-select" value={r.status} onChange={e => update(r, e.target.value)}>{['pending', 'active', 'disabled'].map(x => <option value={x} key={x}>{display(x)}</option>)}</select>], ['CHI TIẾT', r => <button className="link-button" onClick={() => inspect(r)}>Chi tiết</button>]]} empty="Chưa có doanh nghiệp." /></div></>; }
 function Services({ data, open, savePricing }) {
   const rows = readArray(data.catalog, 'services');
-  const s = data.pricingSettings?.settings || { commissionPercent: 20, rideCommissionPercent: 20, includedWeightKg: 2, feePerKg: 5000, volumeDivisor: 6000 };
+  const s = data.pricingSettings?.settings || { commissionPercent: 20, rideCommissionPercent: 20, shopCommissionPercent: 15, includedWeightKg: 2, feePerKg: 5000, volumeDivisor: 6000 };
   const rideCommissionPercent = s.rideCommissionPercent ?? 20;
-  const [form, setForm] = useState({ commissionPercent: s.commissionPercent, rideCommissionPercent, includedWeightKg: s.includedWeightKg, feePerKg: s.feePerKg, volumeDivisor: s.volumeDivisor, applyToAllServices: true });
+  const shopCommissionPercent = s.shopCommissionPercent ?? 15;
+  const [form, setForm] = useState({ commissionPercent: s.commissionPercent, rideCommissionPercent, shopCommissionPercent, includedWeightKg: s.includedWeightKg, feePerKg: s.feePerKg, volumeDivisor: s.volumeDivisor, applyToAllServices: true });
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    setForm(prev => ({ ...prev, commissionPercent: s.commissionPercent, rideCommissionPercent, includedWeightKg: s.includedWeightKg, feePerKg: s.feePerKg, volumeDivisor: s.volumeDivisor }));
-  }, [s.commissionPercent, rideCommissionPercent, s.includedWeightKg, s.feePerKg, s.volumeDivisor]);
+    setForm(prev => ({ ...prev, commissionPercent: s.commissionPercent, rideCommissionPercent, shopCommissionPercent, includedWeightKg: s.includedWeightKg, feePerKg: s.feePerKg, volumeDivisor: s.volumeDivisor }));
+  }, [s.commissionPercent, rideCommissionPercent, shopCommissionPercent, s.includedWeightKg, s.feePerKg, s.volumeDivisor]);
   async function handleSave(e) {
     e.preventDefault();
     setSaving(true);
@@ -255,6 +256,7 @@ function Services({ data, open, savePricing }) {
       await savePricing({
         commissionPercent: Number(form.commissionPercent),
         rideCommissionPercent: Number(form.rideCommissionPercent),
+        shopCommissionPercent: Number(form.shopCommissionPercent),
         includedWeightKg: Number(form.includedWeightKg),
         feePerKg: Number(form.feePerKg),
         volumeDivisor: Number(form.volumeDivisor),
@@ -274,6 +276,7 @@ function Services({ data, open, savePricing }) {
         <div className="form-grid-two">
           <Field label="Chiết khấu giao hàng (%)" type="number" min="0" max="80" step="0.01" value={form.commissionPercent} onChange={v => setForm(p => ({ ...p, commissionPercent: v }))} required />
           <Field label="Chiết khấu chở khách (%)" type="number" min="0" max="80" step="0.01" value={form.rideCommissionPercent} onChange={v => setForm(p => ({ ...p, rideCommissionPercent: v }))} required />
+          <Field label="Phí sàn cửa hàng mỗi món (%)" type="number" min="0" max="80" step="0.01" value={form.shopCommissionPercent} onChange={v => setForm(p => ({ ...p, shopCommissionPercent: v }))} required />
           <Field label="Khối lượng miễn phí mặc định (kg)" type="number" min="0" step="any" value={form.includedWeightKg} onChange={v => setForm(p => ({ ...p, includedWeightKg: v }))} required />
           <Field label="Phí vượt mỗi kg (₫)" type="number" min="0" step="any" value={form.feePerKg} onChange={v => setForm(p => ({ ...p, feePerKg: v }))} required />
           <Field label="Hệ số quy đổi thể tích (D×R×C / hệ số)" type="number" min="0" step="any" value={form.volumeDivisor} onChange={v => setForm(p => ({ ...p, volumeDivisor: v }))} required />

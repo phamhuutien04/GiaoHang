@@ -116,6 +116,7 @@ router.get('/settings/pricing', async (_req, res, next) => {
 router.patch('/settings/pricing', async (req, res, next) => {
   const commissionPercent = Number(req.body?.commissionPercent);
   const rideCommissionPercent = req.body?.rideCommissionPercent;
+  const shopCommissionPercent = req.body?.shopCommissionPercent;
   const includedWeightKg = Number(req.body?.includedWeightKg);
   const feePerKg = Number(req.body?.feePerKg);
   const volumeDivisor = Number(req.body?.volumeDivisor);
@@ -124,6 +125,8 @@ router.patch('/settings/pricing', async (req, res, next) => {
   if (!Number.isFinite(commissionPercent) || commissionPercent < 0 || commissionPercent > 80 ||
       (rideCommissionPercent !== undefined &&
         (!Number.isFinite(rideCommissionPercent) || rideCommissionPercent < 0 || rideCommissionPercent > 80)) ||
+      (shopCommissionPercent !== undefined &&
+        (!Number.isFinite(shopCommissionPercent) || shopCommissionPercent < 0 || shopCommissionPercent > 80)) ||
       !Number.isFinite(includedWeightKg) || includedWeightKg < 0 || includedWeightKg > 1000 ||
       !Number.isFinite(feePerKg) || feePerKg < 0 || feePerKg > 1000000 ||
       !Number.isFinite(volumeDivisor) || volumeDivisor < 0 || volumeDivisor > 100000) {
@@ -134,6 +137,9 @@ router.patch('/settings/pricing', async (req, res, next) => {
       commissionPercent: Math.round(commissionPercent * 100) / 100,
       ...(rideCommissionPercent === undefined ? {} : {
         rideCommissionPercent: Math.round(rideCommissionPercent * 100) / 100,
+      }),
+      ...(shopCommissionPercent === undefined ? {} : {
+        shopCommissionPercent: Math.round(shopCommissionPercent * 100) / 100,
       }),
       includedWeightKg: Math.round(includedWeightKg * 100) / 100,
       feePerKg: Math.round(feePerKg),

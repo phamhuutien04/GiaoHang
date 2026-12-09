@@ -143,6 +143,9 @@ class _AccountActionsState extends State<_AccountActions> {
       final rideCommissionCtrl = TextEditingController(
         text: '${current['rideCommissionPercent'] ?? 20}',
       );
+      final shopCommissionCtrl = TextEditingController(
+        text: '${current['shopCommissionPercent'] ?? 15}',
+      );
       final includedWeightCtrl = TextEditingController(
         text: '${current['includedWeightKg'] ?? 2}',
       );
@@ -161,10 +164,15 @@ class _AccountActionsState extends State<_AccountActions> {
         builder: (dialogCtx) => StatefulBuilder(
           builder: (dialogCtx, setDialogState) {
             final pct = double.tryParse(commissionCtrl.text) ?? 20;
+            final shopPct = double.tryParse(
+                    shopCommissionCtrl.text.replaceAll(',', '.')) ??
+                15;
             final incKg = double.tryParse(includedWeightCtrl.text) ?? 2;
             final perKg = double.tryParse(feePerKgCtrl.text) ?? 5000;
             final div = double.tryParse(divisorCtrl.text) ?? 6000;
             final sampleKeep = (100000 * (1 - pct.clamp(0, 80) / 100)).round();
+            final sampleShopKeep =
+                (50000 * (1 - shopPct.clamp(0, 80) / 100)).round();
             final sampleExtra = ((5 - incKg).clamp(0, 100) * perKg).round();
             return AlertDialog(
               title: Text(
@@ -196,6 +204,19 @@ class _AccountActionsState extends State<_AccountActions> {
                         decoration: const InputDecoration(
                           labelText: 'Chiết khấu chở khách (%)',
                           helperText: 'Phần nền tảng thu trên cước chuyến xe, từ 0 đến 80%',
+                          helperMaxLines: 2,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: shopCommissionCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Phí sàn cửa hàng mỗi món bán ra (%)',
+                          helperText:
+                              'Phần trăm nền tảng thu trên giá mỗi món ăn/nước uống bán ra (0–80%)',
                           helperMaxLines: 2,
                         ),
                       ),
@@ -251,7 +272,7 @@ class _AccountActionsState extends State<_AccountActions> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
-                          'Xem nhanh: Đơn 100.000đ → tài xế nhận ${sampleKeep}đ · Kiện 5kg phụ phí vượt cân: ${sampleExtra}đ${div > 0 ? ' · Quy đổi thể tích chia ${div.round()}' : ''}',
+                          'Xem nhanh: Đơn 100.000đ → tài xế nhận ${sampleKeep}đ · Món 50.000đ → quán nhận ${sampleShopKeep}đ · Kiện 5kg phụ phí vượt cân: ${sampleExtra}đ${div > 0 ? ' · Quy đổi thể tích chia ${div.round()}' : ''}',
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
@@ -277,6 +298,8 @@ class _AccountActionsState extends State<_AccountActions> {
                           final cVal = double.tryParse(commissionCtrl.text);
                           final rideVal = double.tryParse(
                               rideCommissionCtrl.text.replaceAll(',', '.'));
+                          final shopVal = double.tryParse(
+                              shopCommissionCtrl.text.replaceAll(',', '.'));
                           final wVal = double.tryParse(includedWeightCtrl.text);
                           final fVal = double.tryParse(feePerKgCtrl.text);
                           final dVal = double.tryParse(divisorCtrl.text);
@@ -287,6 +310,10 @@ class _AccountActionsState extends State<_AccountActions> {
                               !rideVal.isFinite ||
                               rideVal < 0 ||
                               rideVal > 80 ||
+                              shopVal == null ||
+                              !shopVal.isFinite ||
+                              shopVal < 0 ||
+                              shopVal > 80 ||
                               wVal == null ||
                               wVal < 0 ||
                               fVal == null ||
@@ -305,6 +332,7 @@ class _AccountActionsState extends State<_AccountActions> {
                             final res = await _auth.updateAdminPricingSettings(
                               commissionPercent: cVal,
                               rideCommissionPercent: rideVal,
+                              shopCommissionPercent: shopVal,
                               includedWeightKg: wVal,
                               feePerKg: fVal,
                               volumeDivisor: dVal,
@@ -338,6 +366,7 @@ class _AccountActionsState extends State<_AccountActions> {
       );
       commissionCtrl.dispose();
       rideCommissionCtrl.dispose();
+      shopCommissionCtrl.dispose();
       includedWeightCtrl.dispose();
       feePerKgCtrl.dispose();
       divisorCtrl.dispose();
@@ -577,6 +606,96 @@ class _AccountActionsState extends State<_AccountActions> {
     }
   }
 
+  Future<void> _manageBusinesses() async {
+    setState(() => _busy = true);
+    try {
+      final list = await _auth.adminBusinesses();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Cửa hàng / Người bán (Business)',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
+          content: SizedBox(
+            width: 560,
+            child: list.isEmpty
+                ? const Text('Chưa có cửa hàng / doanh nghiệp nào đăng ký.')
+                : ListView(
+                    shrinkWrap: true,
+                    children: list.map((raw) {
+                      final b = raw as Map<String, dynamic>;
+                      final status = b['status']?.toString() ?? 'pending';
+                      final isActive = status == 'active';
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: ListTile(
+                          title: Text(
+                            b['businessName']?.toString() ?? 'Cửa hàng',
+                            style:
+                                GoogleFonts.inter(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            '${b['ownerName'] ?? ''} (${b['ownerEmail'] ?? ''}) · ${b['phone'] ?? 'Chưa có SĐT'} · $status',
+                            style: GoogleFonts.inter(fontSize: 12),
+                          ),
+                          trailing: Wrap(
+                            spacing: 4,
+                            children: [
+                              if (!isActive)
+                                IconButton(
+                                  tooltip: 'Duyệt mở bán',
+                                  icon: Icon(Icons.check_circle,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary),
+                                  onPressed: () async {
+                                    await _auth.setAdminBusinessStatus(
+                                        (b['id'] as num).toInt(), 'active');
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                  },
+                                ),
+                              if (status != 'disabled')
+                                IconButton(
+                                  tooltip: 'Tạm khóa',
+                                  icon: const Icon(Icons.block,
+                                      color: AppColors.error),
+                                  onPressed: () async {
+                                    await _auth.setAdminBusinessStatus(
+                                        (b['id'] as num).toInt(), 'disabled');
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Đóng'),
+            ),
+          ],
+        ),
+      );
+    } on AuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _manageVehicles() async {
     try {
       final vehicles = await _auth.adminVehicles();
@@ -662,6 +781,7 @@ class _AccountActionsState extends State<_AccountActions> {
       final scheme = Theme.of(context).colorScheme;
       final sections = [
         (Icons.fact_check_outlined, 'Hồ sơ tài xế', 'Xem hồ sơ đăng ký, duyệt hoặc ghi lý do từ chối.', _reviewQueue),
+        (Icons.storefront_outlined, 'Cửa hàng / Business', 'Duyệt đăng ký người bán hàng và quản lý trạng thái mở bán của cửa hàng.', _manageBusinesses),
         (Icons.directions_car_outlined, 'Phương tiện', 'Kiểm tra thông tin xe và trạng thái xét duyệt.', _manageVehicles),
         (Icons.account_balance_wallet_outlined, 'Yêu cầu rút tiền', 'Kiểm tra và duyệt yêu cầu rút tiền về ngân hàng của tài xế.', _manageWithdrawals),
         (Icons.tune_rounded, 'Chiết khấu & Khối lượng', 'Cài đặt % chiết khấu tài xế và công thức tính khối lượng áp dụng chung cho các dịch vụ.', _managePricingSettings),

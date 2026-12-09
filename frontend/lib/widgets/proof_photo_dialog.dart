@@ -16,6 +16,8 @@ typedef ProofPhotoResult = ({String base64DataUrl, String? note});
 Future<ProofPhotoResult?> showProofPhotoDialog(
   BuildContext context, {
   required bool isPickup,
+  bool isFood = false,
+  bool isBombReport = false,
   String? orderCode,
   String? driverName,
   String? address,
@@ -27,6 +29,8 @@ Future<ProofPhotoResult?> showProofPhotoDialog(
     barrierDismissible: false,
     builder: (_) => _ProofPhotoDialog(
       isPickup: isPickup,
+      isFood: isFood,
+      isBombReport: isBombReport,
       orderCode: orderCode,
       driverName: driverName,
       address: address,
@@ -39,6 +43,8 @@ Future<ProofPhotoResult?> showProofPhotoDialog(
 class _ProofPhotoDialog extends StatefulWidget {
   const _ProofPhotoDialog({
     required this.isPickup,
+    this.isFood = false,
+    this.isBombReport = false,
     this.orderCode,
     this.driverName,
     this.address,
@@ -47,6 +53,8 @@ class _ProofPhotoDialog extends StatefulWidget {
   });
 
   final bool isPickup;
+  final bool isFood;
+  final bool isBombReport;
   final String? orderCode;
   final String? driverName;
   final String? address;
@@ -116,11 +124,18 @@ class _ProofPhotoDialogState extends State<_ProofPhotoDialog> {
       );
 
       final now = DateTime.now();
-      final accent =
-          widget.isPickup ? const Color(0xFF00D4FF) : const Color(0xFF10E89A);
-      final stageTitle = widget.isPickup
-          ? 'MINH CHỨNG LẤY HÀNG'
-          : 'MINH CHỨNG GIAO HÀNG';
+      final accent = widget.isBombReport
+          ? const Color(0xFFFF5252)
+          : (widget.isPickup
+              ? const Color(0xFF00D4FF)
+              : const Color(0xFF10E89A));
+      final stageTitle = widget.isBombReport
+          ? 'MINH CHỨNG BOM ĐƠN (3 CUỘC GỌI / 10P)'
+          : (widget.isPickup
+              ? (widget.isFood ? 'MINH CHỨNG LẤY MÓN' : 'MINH CHỨNG LẤY HÀNG')
+              : (widget.isFood
+                  ? 'MINH CHỨNG GIAO MÓN'
+                  : 'MINH CHỨNG GIAO HÀNG'));
       final codeText = (widget.orderCode ?? '').trim();
       final headerLine =
           codeText.isNotEmpty ? '$stageTitle  •  $codeText' : stageTitle;
@@ -356,15 +371,31 @@ class _ProofPhotoDialogState extends State<_ProofPhotoDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final title = widget.isPickup
-        ? 'Chụp minh chứng lấy hàng'
-        : 'Chụp minh chứng giao hàng';
-    final subtitle = widget.isPickup
-        ? 'Ảnh sẽ tự động đóng dấu tên tài xế, ngày giờ và vị trí lấy hàng.'
-        : 'Ảnh sẽ tự động đóng dấu tên tài xế, ngày giờ và vị trí giao hàng.';
-    final confirmLabel = widget.isPickup
-        ? 'Xác nhận đã lấy hàng'
-        : 'Xác nhận giao thành công';
+    final title = widget.isBombReport
+        ? 'Báo khách bom đơn đồ ăn'
+        : (widget.isPickup
+            ? (widget.isFood
+                ? 'Chụp minh chứng lấy món'
+                : 'Chụp minh chứng lấy hàng')
+            : (widget.isFood
+                ? 'Chụp minh chứng giao món'
+                : 'Chụp minh chứng giao hàng'));
+    final subtitle = widget.isBombReport
+        ? 'Tải ảnh chụp nhật ký gọi khách 3 lần trong vòng 10 phút. Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và vị trí.\n• Hoàn lại tiền đã trả cho quán vào ví (tối đa 1 đơn/ngày), shipper có thể tự xử lý phần ăn.'
+        : (widget.isPickup
+            ? (widget.isFood
+                ? 'Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và địa chỉ quán.'
+                : 'Ảnh sẽ tự động đóng dấu tên tài xế, ngày giờ và vị trí lấy hàng.')
+            : (widget.isFood
+                ? 'Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và vị trí giao món.'
+                : 'Ảnh sẽ tự động đóng dấu tên tài xế, ngày giờ và vị trí giao hàng.'));
+    final confirmLabel = widget.isBombReport
+        ? 'Xác nhận báo bom đơn'
+        : (widget.isPickup
+            ? (widget.isFood ? 'Xác nhận đã lấy món' : 'Xác nhận đã lấy hàng')
+            : (widget.isFood
+                ? 'Xác nhận giao món thành công'
+                : 'Xác nhận giao thành công'));
 
     return AlertDialog(
       backgroundColor: AppColors.surfaceCard,
@@ -616,7 +647,7 @@ class ProofImagePreviewRow extends StatelessWidget {
                     url,
                     fit: BoxFit.cover,
                     webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-                    errorBuilder: (_, __, ___) => const Center(
+                    errorBuilder: (_, __, ___) => Center(
                       child: Icon(Icons.broken_image_outlined,
                           color: AppColors.textMuted),
                     ),

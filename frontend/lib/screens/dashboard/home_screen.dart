@@ -11,7 +11,7 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: AppGradients.background),
+        decoration: BoxDecoration(gradient: AppGradients.background),
         child: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -96,7 +96,7 @@ class HomeScreen extends StatelessWidget {
             color: AppColors.surfaceElevated,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: const Icon(Icons.notifications_none_rounded,
+          child: Icon(Icons.notifications_none_rounded,
               color: AppColors.textSecondary, size: 20),
         ),
       ],

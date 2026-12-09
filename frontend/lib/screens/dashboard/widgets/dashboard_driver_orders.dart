@@ -76,7 +76,7 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                       fontWeight: FontWeight.w800)),
               const SizedBox(height: 10),
               ...reasons.map((reason) => ListTile(
-                    leading: const Icon(Icons.radio_button_unchecked_rounded,
+                    leading: Icon(Icons.radio_button_unchecked_rounded,
                         color: AppColors.textSecondary),
                     title: Text(reason,
                         style: GoogleFonts.inter(
@@ -88,6 +88,12 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
         ),
       ),
     );
+  }
+
+  double _grossFee(Map<String, dynamic> item) {
+    final gross = double.tryParse((item['deliveryFee'] ?? '').toString());
+    if (gross != null && gross > 0) return gross;
+    return double.tryParse((item['driverEarning'] ?? 0).toString()) ?? 0;
   }
 
   double _netEarning(Map<String, dynamic> item) {
@@ -238,7 +244,7 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                                       style: GoogleFonts.inter(
                                           color: AppColors.textPrimary,
                                           fontWeight: FontWeight.w800))),
-                              Text('${_netEarning(offer).toStringAsFixed(0)} đ',
+                              Text('${_grossFee(offer).toStringAsFixed(0)} đ',
                                   style: GoogleFonts.inter(
                                       color: AppColors.accent,
                                       fontWeight: FontWeight.w900)),
@@ -512,13 +518,13 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                           const SizedBox(height: 8),
                           Text(
                             '${isRide ? 'Điểm đón' : 'Điểm lấy'}: ${trip['pickupAddress'] ?? 'Chưa cập nhật'}',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: AppColors.textSecondary, fontSize: 12),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             '${isRide ? 'Điểm đến' : 'Điểm giao'}: ${trip['deliveryAddress'] ?? 'Chưa cập nhật'}',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: AppColors.textSecondary, fontSize: 12),
                           ),
                           if (status == 'delivered') ...[

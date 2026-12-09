@@ -3,6 +3,40 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
 
+// ─── Theme Toggle Button ─────────────────────────────────────────────────────
+class ThemeToggleButton extends StatelessWidget {
+  const ThemeToggleButton({super.key, this.compact = false});
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+        valueListenable: AppThemeController.mode,
+        builder: (context, _, __) {
+          final isDark = AppThemeController.isDark;
+          return Tooltip(
+            message: isDark
+                ? 'Chuyển sang giao diện sáng'
+                : 'Chuyển sang giao diện tối',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: AppThemeController.toggle,
+              child: Container(
+                width: compact ? 34 : 36,
+                height: compact ? 34 : 36,
+                decoration:
+                    AppDeco.iconBox(AppColors.surfaceElevated, radius: 10),
+                child: Icon(
+                  isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                  color: isDark ? AppColors.gold : const Color(0xFF0284C7),
+                  size: 18,
+                ),
+              ),
+            ),
+          );
+        },
+      );
+}
+
 // ─── Gradient Background ──────────────────────────────────────────────────────
 class GradientBackground extends StatelessWidget {
   const GradientBackground({super.key, required this.child});
@@ -10,7 +44,7 @@ class GradientBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        decoration: const BoxDecoration(gradient: AppGradients.background),
+        decoration: BoxDecoration(gradient: AppGradients.background),
         child: child,
       );
 }
@@ -64,7 +98,7 @@ class GlowButton extends StatelessWidget {
             onTap: isLoading ? null : onPressed,
             child: Center(
               child: isLoading
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(

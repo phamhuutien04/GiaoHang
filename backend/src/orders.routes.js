@@ -9,7 +9,29 @@ const { sharedRates, missingRateMessage } = require('./services/shared-rates');
 const { deliveryDiscount } = require('./services/delivery-discount');
 const { geocodeAddress } = require('./services/geocode');
 const { getPricingSettings } = require('./services/system-settings');
+const { spendCoinsForOrder, refundCoinsForOrder, ensureCoinTables } = require('./services/coins');
 const router = express.Router();
+
+let paymentColsReady = false;
+async function ensurePaymentColumns() {
+  if (paymentColsReady) return;
+  const [cols] = await db.execute(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders'
+       AND COLUMN_NAME IN ('payment_method', 'payment_status', 'food_subtotal')`
+  );
+  const existing = new Set(cols.map(c => c.COLUMN_NAME));
+  if (!existing.has('payment_method')) {
+    await db.execute("ALTER TABLE orders ADD COLUMN payment_method VARCHAR(20) NOT NULL DEFAULT 'cod'");
+  }
+  if (!existing.has('payment_status')) {
+    await db.execute("ALTER TABLE orders ADD COLUMN payment_status VARCHAR(20) NOT NULL DEFAULT 'unpaid'");
+  }
+  if (!existing.has('food_subtotal')) {
+    await db.execute("ALTER TABLE orders ADD COLUMN food_subtotal DECIMAL(12,2) NOT NULL DEFAULT 0.00");
+  }
+  paymentColsReady = true;
+}
 
 /**
  * PHASE 6: ORDER MANAGEMENT FOR CUSTOMERS
@@ -118,14 +140,33 @@ router.post('/', requireAuth, async (req, res, next) => {
     if (req.body.quoteId || req.body.addressOnly === true) {
       const {
         quoteId,
+        businessId = null,
         pickupAddressId = null,
         deliveryAddressId = null,
         pickupName,
+        pickupPhone,
         pickupAddress,
         deliveryName,
+        deliveryPhone,
         deliveryAddress,
+        paymentMethod: rawPaymentMethod = 'cod',
+        foodSubtotal: rawFoodSubtotal = 0,
+        codAmount: rawCodAmount = 0,
+        useCoins: rawUseCoins = false,
         package: pkg
       } = req.body;
+      const useCoins = rawUseCoins === true;
+      const paymentMethod = String(rawPaymentMethod || 'cod').trim().toLowerCase() === 'wallet'
+        ? 'wallet'
+        : 'cod';
+      const foodSubtotal = Number.isFinite(Number(rawFoodSubtotal)) && Number(rawFoodSubtotal) > 0
+        ? Math.round(Number(rawFoodSubtotal))
+        : 0;
+      const codAmount = Number.isFinite(Number(rawCodAmount)) && Number(rawCodAmount) > 0
+        ? Math.min(50000000, Math.round(Number(rawCodAmount)))
+        : 0;
+      const savedCodAmount = codAmount > 0 ? codAmount : (paymentMethod === 'cod' ? foodSubtotal : 0);
+      await ensurePaymentColumns();
 
       const cleanPickupAddress = typeof pickupAddress === 'string' ? pickupAddress.trim() : '';
       const cleanDeliveryAddress = typeof deliveryAddress === 'string' ? deliveryAddress.trim() : '';
@@ -183,6 +224,9 @@ router.post('/', requireAuth, async (req, res, next) => {
         if (voucher.error) return res.status(422).json({ message: voucher.error });
         quote = {
           service_id: service.id,
+          _service: service,
+          _discountCode: req.body.discountCode,
+          _baseWithoutDistance: amount,
           quoted_amount: amount - voucher.discount,
           pickup_latitude: pickupPoint?.latitude ?? null, pickup_longitude: pickupPoint?.longitude ?? null,
           delivery_latitude: deliveryPoint?.latitude ?? null, delivery_longitude: deliveryPoint?.longitude ?? null,
@@ -190,19 +234,73 @@ router.post('/', requireAuth, async (req, res, next) => {
         };
       }
 
-      if (quote.pickup_latitude == null || quote.pickup_longitude == null) {
-        const geo = await geocodeAddress(cleanPickupAddress);
-        if (geo) {
-          quote.pickup_latitude = geo.latitude;
-          quote.pickup_longitude = geo.longitude;
+      if ((quote.pickup_latitude == null || quote.pickup_longitude == null) &&
+          businessId != null && Number.isSafeInteger(Number(businessId)) && Number(businessId) > 0) {
+        const [[bizCoords]] = await db.execute(
+          `SELECT a.latitude, a.longitude
+           FROM businesses b
+           JOIN addresses a ON a.user_id = b.owner_user_id
+           WHERE b.id = ? AND a.latitude IS NOT NULL AND a.longitude IS NOT NULL
+           ORDER BY a.is_default DESC, a.id DESC LIMIT 1`,
+          [Number(businessId)]
+        );
+        if (bizCoords) {
+          quote.pickup_latitude = Number(bizCoords.latitude);
+          quote.pickup_longitude = Number(bizCoords.longitude);
         }
       }
-      if (quote.delivery_latitude == null || quote.delivery_longitude == null) {
-        const geo = await geocodeAddress(cleanDeliveryAddress);
-        if (geo) {
-          quote.delivery_latitude = geo.latitude;
-          quote.delivery_longitude = geo.longitude;
+
+      const [geoPickup, geoDelivery] = await Promise.all([
+        quote.pickup_latitude == null || quote.pickup_longitude == null
+          ? geocodeAddress(cleanPickupAddress)
+          : Promise.resolve(null),
+        quote.delivery_latitude == null || quote.delivery_longitude == null
+          ? geocodeAddress(cleanDeliveryAddress)
+          : Promise.resolve(null),
+      ]);
+      if (geoPickup) {
+        quote.pickup_latitude = geoPickup.latitude;
+        quote.pickup_longitude = geoPickup.longitude;
+      }
+      if (geoDelivery) {
+        quote.delivery_latitude = geoDelivery.latitude;
+        quote.delivery_longitude = geoDelivery.longitude;
+      }
+
+      if (quote.pickup_latitude != null && quote.pickup_longitude != null &&
+          quote.delivery_latitude != null && quote.delivery_longitude != null) {
+        const rad = v => Number(v) * Math.PI / 180;
+        const dLat = rad(quote.delivery_latitude - quote.pickup_latitude);
+        const dLon = rad(quote.delivery_longitude - quote.pickup_longitude);
+        const a = Math.sin(dLat / 2) ** 2 +
+          Math.cos(rad(quote.pickup_latitude)) * Math.cos(rad(quote.delivery_latitude)) *
+          Math.sin(dLon / 2) ** 2;
+        const distKm = 6371.0088 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        if (distKm > 30) {
+          return res.status(400).json({
+            message: `Khoảng cách giao hàng là ${distKm.toFixed(1)} km, vượt quá giới hạn tối đa 30 km.`,
+          });
         }
+        if (!quoteId && quote._service) {
+          const distanceFee = Math.round(
+            Math.max(0, distKm - Number(quote._service.included_distance_km || 0)) *
+            Number(quote._service.per_km_fee || 0)
+          );
+          const beforeDiscount = Number(quote._baseWithoutDistance || 0) + distanceFee;
+          const voucher = await deliveryDiscount(quote._discountCode, beforeDiscount);
+          if (!voucher.error) {
+            quote.quoted_amount = Math.max(0, beforeDiscount - voucher.discount);
+          }
+        }
+      }
+
+      let validBusinessId = null;
+      if (businessId != null && Number.isSafeInteger(Number(businessId)) && Number(businessId) > 0) {
+        const [[bizRow]] = await db.execute(
+          "SELECT id FROM businesses WHERE id = ? AND status <> 'disabled' LIMIT 1",
+          [Number(businessId)]
+        );
+        if (bizRow) validBusinessId = bizRow.id;
       }
 
       const packageData = typeof quote.package_data === 'string'
@@ -211,32 +309,176 @@ router.post('/', requireAuth, async (req, res, next) => {
       const description = String(pkg?.description || packageData.description || '').trim();
       const weight = Number(pkg?.weightKg || packageData.weightKg || quote.chargeable_weight_kg);
       const orderNumber = await OrderService.generateOrderNumber();
+      let totalPayable = Math.round(Number(quote.quoted_amount || 0)) + foodSubtotal;
+      let paymentStatus = 'unpaid';
+      let orderId;
+      let coinsUsed = 0;
+      let coinsDiscount = 0;
 
-      const [orderResult] = await db.execute(
-        `INSERT INTO orders (
-          order_code, customer_user_id, created_by_user_id,
-          pickup_contact_name, pickup_contact_phone, pickup_address,
-          pickup_latitude, pickup_longitude,
-          delivery_contact_name, delivery_contact_phone, delivery_address,
-          delivery_latitude, delivery_longitude,
-          package_description, package_weight_kg, delivery_fee,
-          sender_user_id, service_id, pickup_address_id, delivery_address_id,
-          base_price, additional_charges, total_price,
-          status, current_status, version, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending', 'pending_assignment', 1, NOW())`,
-        [
-          orderNumber, req.auth.sub, req.auth.sub,
-          String(pickupName || 'Người gửi').trim(), '', cleanPickupAddress,
-          quote.pickup_latitude, quote.pickup_longitude,
-          String(deliveryName || 'Người nhận').trim(), '', cleanDeliveryAddress,
-          quote.delivery_latitude, quote.delivery_longitude,
-          description || null, Number.isFinite(weight) ? weight : null, quote.quoted_amount,
-          req.auth.sub, quote.service_id, pickupAddressId || null, deliveryAddressId || null,
-          quote.quoted_amount, quote.quoted_amount
-        ]
-      );
+      if (useCoins) {
+        await ensureCoinTables();
+      }
 
-      const orderId = orderResult.insertId;
+      if (paymentMethod === 'wallet') {
+        let conn;
+        try {
+          conn = await db.getConnection();
+          await conn.beginTransaction();
+          let coinPreview = 0;
+          if (useCoins) {
+            await conn.execute('INSERT IGNORE INTO user_coins (user_id, balance) VALUES (?, 0)', [req.auth.sub]);
+            const [[cRow]] = await conn.execute('SELECT balance FROM user_coins WHERE user_id = ? FOR UPDATE', [req.auth.sub]);
+            const avail = Number(cRow?.balance || 0);
+            coinPreview = Math.min(avail, Math.floor(totalPayable / 1000));
+            coinsDiscount = coinPreview * 1000;
+            totalPayable = Math.max(0, totalPayable - coinsDiscount);
+          }
+          await conn.execute(
+            "INSERT IGNORE INTO wallets (user_id, balance, status) VALUES (?, 0.00, 'active')",
+            [req.auth.sub]
+          );
+          const [[wallet]] = await conn.execute(
+            'SELECT id, balance, status FROM wallets WHERE user_id = ? FOR UPDATE',
+            [req.auth.sub]
+          );
+          const currentBalance = Number(wallet?.balance || 0);
+          if (!wallet || wallet.status !== 'active') {
+            await conn.rollback();
+            return res.status(400).json({ message: 'Ví điện tử hiện không khả dụng.' });
+          }
+          if (currentBalance < totalPayable) {
+            await conn.rollback();
+            return res.status(400).json({
+              message: `Số dư ví (${currentBalance.toLocaleString('vi-VN')} đ) không đủ để thanh toán ${totalPayable.toLocaleString('vi-VN')} đ. Vui lòng nạp thêm hoặc chọn thanh toán khi nhận hàng.`,
+            });
+          }
+          paymentStatus = 'paid';
+          const [orderResult] = await conn.execute(
+            `INSERT INTO orders (
+              order_code, customer_user_id, created_by_user_id, business_id,
+              pickup_contact_name, pickup_contact_phone, pickup_address,
+              pickup_latitude, pickup_longitude,
+              delivery_contact_name, delivery_contact_phone, delivery_address,
+              delivery_latitude, delivery_longitude,
+              package_description, package_weight_kg, delivery_fee, cod_amount, food_subtotal,
+              payment_method, payment_status,
+              sender_user_id, service_id, pickup_address_id, delivery_address_id,
+              base_price, additional_charges, total_price,
+              status, current_status, version, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending', 'pending_assignment', 1, NOW())`,
+            [
+              orderNumber, req.auth.sub, req.auth.sub, validBusinessId,
+              String(pickupName || 'Người gửi').trim(),
+              typeof pickupPhone === 'string' ? pickupPhone.trim().slice(0, 30) : '',
+              cleanPickupAddress,
+              quote.pickup_latitude, quote.pickup_longitude,
+              String(deliveryName || 'Người nhận').trim(),
+              typeof deliveryPhone === 'string' ? deliveryPhone.trim().slice(0, 30) : '',
+              cleanDeliveryAddress,
+              quote.delivery_latitude, quote.delivery_longitude,
+              description || null, Number.isFinite(weight) ? weight : null, quote.quoted_amount, savedCodAmount, foodSubtotal,
+              'wallet', 'paid',
+              req.auth.sub, quote.service_id, pickupAddressId || null, deliveryAddressId || null,
+              quote.quoted_amount, totalPayable
+            ]
+          );
+          orderId = orderResult.insertId;
+          if (useCoins && coinPreview > 0) {
+            const spent = await spendCoinsForOrder(conn, {
+              userId: req.auth.sub,
+              orderId,
+              orderCode: orderNumber,
+              maxDiscountVnd: coinPreview * 1000,
+            });
+            coinsUsed = spent.coinsUsed;
+            coinsDiscount = spent.discountVnd;
+          }
+          if (totalPayable > 0) {
+            const balanceAfter = currentBalance - totalPayable;
+            await conn.execute('UPDATE wallets SET balance = ? WHERE id = ?', [balanceAfter, wallet.id]);
+            await conn.execute(
+              `INSERT INTO wallet_transactions
+                (wallet_id, transaction_type, amount, balance_before, balance_after, description, reference_type, reference_id, status)
+               VALUES (?, 'payment', ?, ?, ?, ?, 'order', ?, 'completed')`,
+              [
+                wallet.id,
+                totalPayable,
+                currentBalance,
+                balanceAfter,
+                `Thanh toán đơn ${orderNumber}`,
+                orderId,
+              ]
+            );
+          }
+          await conn.commit();
+        } catch (err) {
+          if (conn) await conn.rollback();
+          throw err;
+        } finally {
+          if (conn) conn.release();
+        }
+      } else {
+        let conn;
+        try {
+          conn = await db.getConnection();
+          await conn.beginTransaction();
+          let coinPreview = 0;
+          if (useCoins) {
+            await conn.execute('INSERT IGNORE INTO user_coins (user_id, balance) VALUES (?, 0)', [req.auth.sub]);
+            const [[cRow]] = await conn.execute('SELECT balance FROM user_coins WHERE user_id = ? FOR UPDATE', [req.auth.sub]);
+            const avail = Number(cRow?.balance || 0);
+            coinPreview = Math.min(avail, Math.floor(totalPayable / 1000));
+            coinsDiscount = coinPreview * 1000;
+            totalPayable = Math.max(0, totalPayable - coinsDiscount);
+          }
+          const [orderResult] = await conn.execute(
+            `INSERT INTO orders (
+              order_code, customer_user_id, created_by_user_id, business_id,
+              pickup_contact_name, pickup_contact_phone, pickup_address,
+              pickup_latitude, pickup_longitude,
+              delivery_contact_name, delivery_contact_phone, delivery_address,
+              delivery_latitude, delivery_longitude,
+              package_description, package_weight_kg, delivery_fee, cod_amount, food_subtotal,
+              payment_method, payment_status,
+              sender_user_id, service_id, pickup_address_id, delivery_address_id,
+              base_price, additional_charges, total_price,
+              status, current_status, version, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending', 'pending_assignment', 1, NOW())`,
+            [
+              orderNumber, req.auth.sub, req.auth.sub, validBusinessId,
+              String(pickupName || 'Người gửi').trim(),
+              typeof pickupPhone === 'string' ? pickupPhone.trim().slice(0, 30) : '',
+              cleanPickupAddress,
+              quote.pickup_latitude, quote.pickup_longitude,
+              String(deliveryName || 'Người nhận').trim(),
+              typeof deliveryPhone === 'string' ? deliveryPhone.trim().slice(0, 30) : '',
+              cleanDeliveryAddress,
+              quote.delivery_latitude, quote.delivery_longitude,
+              description || null, Number.isFinite(weight) ? weight : null, quote.quoted_amount, savedCodAmount, foodSubtotal,
+              'cod', totalPayable === 0 ? 'paid' : 'unpaid',
+              req.auth.sub, quote.service_id, pickupAddressId || null, deliveryAddressId || null,
+              quote.quoted_amount, totalPayable
+            ]
+          );
+          orderId = orderResult.insertId;
+          if (useCoins && coinPreview > 0) {
+            const spent = await spendCoinsForOrder(conn, {
+              userId: req.auth.sub,
+              orderId,
+              orderCode: orderNumber,
+              maxDiscountVnd: coinPreview * 1000,
+            });
+            coinsUsed = spent.coinsUsed;
+            coinsDiscount = spent.discountVnd;
+          }
+          await conn.commit();
+        } catch (err) {
+          if (conn) await conn.rollback();
+          throw err;
+        } finally {
+          if (conn) conn.release();
+        }
+      }
       if (description) {
         await db.execute(
           `INSERT INTO order_items (order_id, description, quantity, unit_weight_kg)
@@ -252,7 +494,11 @@ router.post('/', requireAuth, async (req, res, next) => {
         [orderId, req.auth.sub, isRide ? 'Đặt chuyến xe thành công' : 'Đơn hàng được tạo']
       );
 
-      const matchedDriver = quoteId ? await DriverMatchingService.proposeNearestDriver(orderId) : null;
+      const canMatchDriver = Boolean(quoteId) ||
+        (quote.pickup_latitude != null && quote.pickup_longitude != null);
+      const matchedDriver = canMatchDriver
+        ? await DriverMatchingService.proposeNearestDriver(orderId)
+        : null;
 
       return res.status(201).json({
         message: isRide ? 'Đặt chuyến xe thành công' : 'Đơn hàng được tạo thành công',
@@ -260,7 +506,7 @@ router.post('/', requireAuth, async (req, res, next) => {
           id: orderId,
           order_number: orderNumber,
           total_price: Number(quote.quoted_amount),
-          current_status: quoteId
+          current_status: canMatchDriver
             ? (matchedDriver ? 'driver_proposed' : 'searching_driver')
             : 'pending_assignment',
           matched_driver: matchedDriver
@@ -596,8 +842,11 @@ router.patch('/:id/cancel', requireAuth, async (req, res, next) => {
     }
 
     // Lấy đơn hàng
+    await ensurePaymentColumns();
     const [[order]] = await db.execute(
-      `SELECT id, customer_user_id, current_status, version FROM orders WHERE id = ? AND customer_user_id = ?`,
+      `SELECT id, order_code, customer_user_id, current_status, version,
+              payment_method, payment_status, CAST(COALESCE(total_price, delivery_fee, 0) AS DOUBLE) AS total_price
+       FROM orders WHERE id = ? AND customer_user_id = ?`,
       [orderId, req.auth.sub]
     );
 
@@ -643,8 +892,56 @@ router.patch('/:id/cancel', requireAuth, async (req, res, next) => {
       [orderId, order.current_status, 'cancelled', req.auth.sub, 'customer', reason]
     );
 
+    let refundedAmount = 0;
+    if (order.payment_method === 'wallet' && order.payment_status === 'paid' && Number(order.total_price) > 0) {
+      let conn;
+      try {
+        conn = await db.getConnection();
+        await conn.beginTransaction();
+        await conn.execute(
+          "INSERT IGNORE INTO wallets (user_id, balance, status) VALUES (?, 0.00, 'active')",
+          [req.auth.sub]
+        );
+        const [[wallet]] = await conn.execute(
+          'SELECT id, balance FROM wallets WHERE user_id = ? FOR UPDATE',
+          [req.auth.sub]
+        );
+        if (wallet) {
+          const before = Number(wallet.balance || 0);
+          const amount = Number(order.total_price);
+          const after = before + amount;
+          await conn.execute('UPDATE wallets SET balance = ? WHERE id = ?', [after, wallet.id]);
+          await conn.execute(
+            `INSERT INTO wallet_transactions
+              (wallet_id, transaction_type, amount, balance_before, balance_after, description, reference_type, reference_id, status)
+             VALUES (?, 'refund', ?, ?, ?, ?, 'order', ?, 'completed')`,
+            [wallet.id, amount, before, after, `Hoàn tiền hủy đơn ${order.order_code || '#' + order.id}`, order.id]
+          );
+          await conn.execute("UPDATE orders SET payment_status = 'refunded' WHERE id = ?", [order.id]);
+          refundedAmount = amount;
+        }
+        await conn.commit();
+      } catch (e) {
+        if (conn) await conn.rollback();
+        throw e;
+      } finally {
+        if (conn) conn.release();
+      }
+    }
+
+    // Hoàn lại xu nếu đơn có sử dụng xu giảm giá
+    const refundedCoins = await refundCoinsForOrder(null, {
+      userId: req.auth.sub,
+      orderId: order.id,
+      orderCode: order.order_code,
+    });
+
     return res.json({
-      message: 'Đơn hàng hủy thành công',
+      message: refundedAmount > 0
+        ? `Đã hủy đơn và hoàn ${refundedAmount.toLocaleString('vi-VN')} đ về ví${refundedCoins > 0 ? ` (+${refundedCoins} xu)` : ''}.`
+        : (refundedCoins > 0
+            ? `Đã hủy đơn và hoàn lại ${refundedCoins} xu.`
+            : 'Đơn hàng hủy thành công'),
       order: {
         id: orderId,
         current_status: 'cancelled',

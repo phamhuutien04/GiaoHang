@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/auth_service.dart';
 import '../../services/browser_location.dart';
@@ -16,12 +18,14 @@ import '../admin/admin_vouchers_dialog.dart';
 import '../auth/login_screen.dart';
 import '../orders/orders_screen.dart';
 import '../orders/order_create_screen.dart';
+import '../orders/food_marketplace_screen.dart';
 import '../wallet/wallet_screen.dart';
 
 part 'widgets/dashboard_driver_orders.dart';
 part 'widgets/dashboard_driver_map.dart';
 part 'widgets/dashboard_navigation.dart';
 part 'widgets/dashboard_home.dart';
+part 'widgets/dashboard_business_home.dart';
 part 'widgets/dashboard_quote.dart';
 part 'widgets/dashboard_driver_home.dart';
 part 'widgets/dashboard_empty_card.dart';
@@ -215,7 +219,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 )
               : null,
           body: Container(
-            decoration: const BoxDecoration(gradient: AppGradients.background),
+            decoration: BoxDecoration(gradient: AppGradients.background),
             child: SafeArea(
               child: Row(
                 children: [

@@ -31,8 +31,15 @@ class _HomeView extends StatelessWidget {
     if (role == 'driver') {
       return _DriverHome(name: name, onOpenMap: onOpenMap);
     }
+    if (role == 'business') {
+      return _BusinessHome(
+        name: name,
+        onOpenOrders: onOpenOrders,
+        onOpenProfile: onOpenProfile,
+      );
+    }
 
-    // admin / business / other
+    // admin / other
     return _GenericHome(name: name, role: role, onOpenProfile: onOpenProfile);
   }
 }
@@ -364,7 +371,7 @@ class _CustomerHeroBanner extends StatelessWidget {
                           ],
                         ),
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          const Icon(Icons.two_wheeler_rounded,
+                          Icon(Icons.two_wheeler_rounded,
                               color: AppColors.primary, size: 17),
                           const SizedBox(width: 8),
                           Text(
@@ -399,7 +406,7 @@ class _CustomerHeroBanner extends StatelessWidget {
                           ],
                         ),
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          const Icon(Icons.add_circle_outline_rounded,
+                          Icon(Icons.add_circle_outline_rounded,
                               color: AppColors.primary, size: 17),
                           const SizedBox(width: 8),
                           Text(

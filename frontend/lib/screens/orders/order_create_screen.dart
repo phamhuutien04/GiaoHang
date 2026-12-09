@@ -11,8 +11,27 @@ import '../../widgets/driver_search_map.dart';
 import 'order_address_picker.dart';
 
 class CreateOrderScreen extends StatefulWidget {
-  const CreateOrderScreen({super.key, this.initialCategory = 'delivery'});
+  const CreateOrderScreen({
+    super.key,
+    this.initialCategory = 'delivery',
+    this.businessId,
+    this.initialFoodSubtotal,
+    this.initialPickupName,
+    this.initialPickupPhone,
+    this.initialPickupAddress,
+    this.initialPickupLatitude,
+    this.initialPickupLongitude,
+    this.initialDescription,
+  });
   final String initialCategory;
+  final int? businessId;
+  final double? initialFoodSubtotal;
+  final String? initialPickupName;
+  final String? initialPickupPhone;
+  final String? initialPickupAddress;
+  final double? initialPickupLatitude;
+  final double? initialPickupLongitude;
+  final String? initialDescription;
 
   @override
   State<CreateOrderScreen> createState() => _CreateOrderScreenState();
@@ -24,14 +43,23 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   String selectedService = 'standard';
 
   final pickupNameCtrl = TextEditingController();
+  final pickupPhoneCtrl = TextEditingController();
   final pickupAddrCtrl = TextEditingController();
   final deliveryNameCtrl = TextEditingController();
+  final deliveryPhoneCtrl = TextEditingController();
   final deliveryAddrCtrl = TextEditingController();
+  Map<String, dynamic>? _accountUser;
+  String _paymentMethod = 'cod';
+  double? _walletBalance;
+  int _availableCoins = 0;
+  int _vndPerCoin = 1000;
+  bool _useCoins = false;
   final descCtrl = TextEditingController();
   final weightCtrl = TextEditingController(text: '1.0');
   final lengthCtrl = TextEditingController(text: '20');
   final widthCtrl = TextEditingController(text: '15');
   final heightCtrl = TextEditingController(text: '10');
+  final codCtrl = TextEditingController();
   final discountCtrl = TextEditingController();
 
   List<Map<String, dynamic>> _addresses = [];
@@ -43,12 +71,14 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   bool isCalculating = false;
   bool isSubmitting = false;
   bool isLocatingPickup = false;
+  bool isLocatingDelivery = false;
   int _pickupSelectionVersion = 0;
   final pickupCoordinates = TextEditingController();
   final deliveryCoordinates = TextEditingController();
   String? errorMessage;
 
   bool get _isRide => widget.initialCategory == 'ride';
+  bool get _isFoodOrder => widget.initialCategory == 'food';
 
   String get _rideVehicleLabel => 'Xe máy';
 
@@ -85,28 +115,124 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialCategory == 'food') {
+    if (widget.initialPickupName != null &&
+        widget.initialPickupName!.trim().isNotEmpty) {
+      pickupNameCtrl.text = widget.initialPickupName!.trim();
+    }
+    if (widget.initialPickupPhone != null &&
+        widget.initialPickupPhone!.trim().isNotEmpty) {
+      pickupPhoneCtrl.text = widget.initialPickupPhone!.trim();
+    }
+    if (widget.initialPickupAddress != null &&
+        widget.initialPickupAddress!.trim().isNotEmpty) {
+      pickupAddrCtrl.text = widget.initialPickupAddress!.trim();
+    } else if (widget.initialCategory == 'food') {
+      pickupAddrCtrl.text =
+          widget.initialPickupName?.trim().isNotEmpty == true
+              ? widget.initialPickupName!.trim()
+              : 'Quán đối tác';
+    }
+    if (widget.initialPickupLatitude != null &&
+        widget.initialPickupLongitude != null) {
+      pickupCoordinates.text =
+          '${widget.initialPickupLatitude!.toStringAsFixed(6)}, ${widget.initialPickupLongitude!.toStringAsFixed(6)}';
+    }
+    if (widget.initialDescription != null &&
+        widget.initialDescription!.trim().isNotEmpty) {
+      descCtrl.text = widget.initialDescription!.trim();
+    } else if (widget.initialCategory == 'food') {
       descCtrl.text = 'Đồ ăn / Thức uống';
     } else if (widget.initialCategory == 'ride') {
       descCtrl.text = '';
     } else if (widget.initialCategory == 'mart') {
       descCtrl.text = 'Đơn đi chợ / Hàng tiêu dùng';
     }
+    _loadAccountUser();
+    _loadWalletBalance();
     _loadAddresses();
+  }
+
+  Future<void> _loadWalletBalance() async {
+    try {
+      final results = await Future.wait([
+        _auth.getWallet().catchError((_) => <String, dynamic>{}),
+        _auth.getCoins().catchError((_) => <String, dynamic>{}),
+      ]);
+      if (!mounted) return;
+      final w = results[0];
+      final c = results[1];
+      setState(() {
+        if (w['balance'] != null) {
+          _walletBalance = (w['balance'] as num?)?.toDouble() ?? 0;
+        }
+        _availableCoins = (c['coins'] as num?)?.toInt() ?? 0;
+        _vndPerCoin = (c['vndPerCoin'] as num?)?.toInt() ?? 1000;
+      });
+    } catch (_) {
+      // Wallet & coins optional preview
+    }
+  }
+
+  Future<void> _loadAccountUser() async {
+    try {
+      final user = await _auth.currentUser();
+      if (!mounted) return;
+      final fullName = (user['fullName'] ?? '').toString().trim();
+      final phone = (user['phone'] ?? '').toString().trim();
+      setState(() {
+        _accountUser = user;
+        if (_isFoodOrder) {
+          if (deliveryNameCtrl.text.trim().isEmpty && fullName.isNotEmpty) {
+            deliveryNameCtrl.text = fullName;
+          }
+          if (deliveryPhoneCtrl.text.trim().isEmpty && phone.isNotEmpty) {
+            deliveryPhoneCtrl.text = phone;
+          }
+        } else {
+          if (pickupNameCtrl.text.trim().isEmpty && fullName.isNotEmpty) {
+            pickupNameCtrl.text = fullName;
+          }
+          if (pickupPhoneCtrl.text.trim().isEmpty && phone.isNotEmpty) {
+            pickupPhoneCtrl.text = phone;
+          }
+        }
+      });
+    } catch (_) {
+      // Optional autofill
+    }
+  }
+
+  void _applyAccountInfo({required bool pickup}) {
+    final user = _accountUser;
+    if (user == null) return;
+    final fullName = (user['fullName'] ?? '').toString().trim();
+    final phone = (user['phone'] ?? '').toString().trim();
+    setState(() {
+      if (pickup) {
+        if (fullName.isNotEmpty) pickupNameCtrl.text = fullName;
+        if (phone.isNotEmpty) pickupPhoneCtrl.text = phone;
+      } else {
+        if (fullName.isNotEmpty) deliveryNameCtrl.text = fullName;
+        if (phone.isNotEmpty) deliveryPhoneCtrl.text = phone;
+      }
+    });
   }
 
   @override
   void dispose() {
     for (final c in [
       pickupNameCtrl,
+      pickupPhoneCtrl,
       pickupAddrCtrl,
       deliveryNameCtrl,
+      deliveryPhoneCtrl,
       deliveryAddrCtrl,
       descCtrl,
       weightCtrl,
       lengthCtrl,
       widthCtrl,
       heightCtrl,
+      codCtrl,
       discountCtrl,
       pickupCoordinates,
       deliveryCoordinates,
@@ -153,11 +279,16 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       _pickupSelectionVersion++;
       _pickupAddressId = id;
       pickupNameCtrl.text = (address['contactName'] ?? '').toString();
+      final savedPhone = (address['contactPhone'] ?? '').toString().trim();
+      if (savedPhone.isNotEmpty) pickupPhoneCtrl.text = savedPhone;
       pickupAddrCtrl.text = _savedAddressText(address);
       pickupCoordinates.text = coordinateValue;
     } else {
       _deliveryAddressId = id;
-      deliveryNameCtrl.text = (address['contactName'] ?? '').toString();
+      final savedName = (address['contactName'] ?? '').toString().trim();
+      if (savedName.isNotEmpty) deliveryNameCtrl.text = savedName;
+      final savedPhone = (address['contactPhone'] ?? '').toString().trim();
+      if (savedPhone.isNotEmpty) deliveryPhoneCtrl.text = savedPhone;
       deliveryAddrCtrl.text = _savedAddressText(address);
       deliveryCoordinates.text = coordinateValue;
     }
@@ -406,6 +537,38 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     }
   }
 
+  Future<void> _useCurrentDeliveryLocation() async {
+    if (isLocatingDelivery) return;
+    setState(() {
+      isLocatingDelivery = true;
+      errorMessage = null;
+    });
+    try {
+      final location = await getCurrentBrowserLocation();
+      if (!mounted) return;
+      setState(() {
+        final latitude = location['latitude']!.toStringAsFixed(6);
+        final longitude = location['longitude']!.toStringAsFixed(6);
+        deliveryCoordinates.text = '$latitude, $longitude';
+        if (deliveryAddrCtrl.text.trim().isEmpty ||
+            _deliveryAddressId != null ||
+            deliveryAddrCtrl.text.startsWith('Vị trí GPS (')) {
+          deliveryAddrCtrl.text = 'Vị trí GPS ($latitude, $longitude)';
+        }
+        _deliveryAddressId = null;
+        quote = null;
+        errorMessage = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => errorMessage =
+            'Không lấy được GPS vị trí nhận món. Hãy cho phép quyền Vị trí.');
+      }
+    } finally {
+      if (mounted) setState(() => isLocatingDelivery = false);
+    }
+  }
+
   Future<void> _loadAddresses() async {
     final selectionVersion = _pickupSelectionVersion;
     try {
@@ -419,7 +582,11 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       if (!mounted) return;
       setState(() {
         _addresses = list;
-        if (list.isNotEmpty &&
+        if (_isFoodOrder) {
+          if (list.isNotEmpty && deliveryAddrCtrl.text.trim().isEmpty) {
+            _applySavedAddress(list.first, pickup: false);
+          }
+        } else if (list.isNotEmpty &&
             selectionVersion == _pickupSelectionVersion &&
             pickupNameCtrl.text.trim().isEmpty) {
           _applySavedAddress(list.first, pickup: true);
@@ -481,7 +648,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
   bool _validateRoute() {
     final message = switch ((
-      pickupAddrCtrl.text.trim().isEmpty,
+      !_isFoodOrder && pickupAddrCtrl.text.trim().isEmpty,
       deliveryAddrCtrl.text.trim().isEmpty,
     )) {
       (true, _) => _isRide
@@ -489,7 +656,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           : 'Vui lòng nhập địa chỉ lấy hàng hoặc lấy vị trí GPS.',
       (_, true) => _isRide
           ? 'Vui lòng nhập điểm đến.'
-          : 'Vui lòng nhập địa chỉ giao hàng.',
+          : (_isFoodOrder
+              ? 'Vui lòng nhập địa chỉ nhận món hoặc dùng GPS.'
+              : 'Vui lòng nhập địa chỉ giao hàng.'),
       _ => null,
     };
     if (message == null) return true;
@@ -533,17 +702,21 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     try {
       final pickupPoint = _coordinates(pickupInput);
       final deliveryPoint = _coordinates(deliveryInput);
-      if (pickupPoint == null || deliveryPoint == null) return;
       final result = await _auth.quoteDelivery({
         'serviceType': serviceType,
-        'pickup': {
-          'latitude': pickupPoint.latitude,
-          'longitude': pickupPoint.longitude,
-        },
-        'delivery': {
-          'latitude': deliveryPoint.latitude,
-          'longitude': deliveryPoint.longitude,
-        },
+        if (widget.businessId != null) 'businessId': widget.businessId,
+        if (pickupAddress.isNotEmpty) 'pickupAddress': pickupAddress,
+        if (deliveryAddress.isNotEmpty) 'deliveryAddress': deliveryAddress,
+        if (pickupPoint != null)
+          'pickup': {
+            'latitude': pickupPoint.latitude,
+            'longitude': pickupPoint.longitude,
+          },
+        if (deliveryPoint != null)
+          'delivery': {
+            'latitude': deliveryPoint.latitude,
+            'longitude': deliveryPoint.longitude,
+          },
         'package': {
           'description': _effectiveDescription,
           'weightKg': weight,
@@ -577,11 +750,6 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       return;
     }
     if (!_validateRoute()) return;
-    if (_coordinates(pickupCoordinates.text) == null ||
-        _coordinates(deliveryCoordinates.text) == null) {
-      await _estimatePrice();
-      return;
-    }
     await _calculatePrice();
     if (!mounted || quote == null) return;
     final breakdown = quote?['breakdown'] as Map<String, dynamic>?;
@@ -614,6 +782,15 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     });
     try {
       final result = await _auth.createOrder({
+        if (widget.businessId != null) 'businessId': widget.businessId,
+        'paymentMethod': _paymentMethod,
+        if (_useCoins && _availableCoins > 0) 'useCoins': true,
+        if (widget.initialFoodSubtotal != null &&
+            widget.initialFoodSubtotal! > 0)
+          'foodSubtotal': widget.initialFoodSubtotal!.round(),
+        if (widget.initialCategory == 'delivery' &&
+            (double.tryParse(codCtrl.text.trim()) ?? 0) > 0)
+          'codAmount': (double.tryParse(codCtrl.text.trim()) ?? 0).round(),
         if (quoteId != null)
           'quoteId': quoteId
         else ...{
@@ -635,12 +812,16 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         'pickupName': pickupNameCtrl.text.trim().isEmpty && _isRide
             ? 'Hành khách'
             : pickupNameCtrl.text.trim(),
+        'pickupPhone': pickupPhoneCtrl.text.trim(),
         'pickupAddress': pickupAddrCtrl.text.trim(),
         'deliveryName': _isRide
             ? (pickupNameCtrl.text.trim().isEmpty
                 ? 'Hành khách'
                 : pickupNameCtrl.text.trim())
             : deliveryNameCtrl.text.trim(),
+        'deliveryPhone': _isRide
+            ? pickupPhoneCtrl.text.trim()
+            : deliveryPhoneCtrl.text.trim(),
         'deliveryAddress': deliveryAddrCtrl.text.trim(),
         'package': {
           'description': _effectiveDescription,
@@ -660,10 +841,14 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
             content: Text(quoteId == null
                 ? (_isRide
                     ? 'Đã đặt xe thành công! Đang tìm tài xế gần bạn.'
-                    : 'Đã tạo đơn. Cước theo địa chỉ, chưa gồm phí quãng đường.')
+                    : (_isFoodOrder
+                        ? 'Đã đặt đồ ăn thành công! Đang tìm shipper gần quán.'
+                        : 'Đã tạo đơn. Cước theo địa chỉ, chưa gồm phí quãng đường.'))
                 : (_isRide
                     ? 'Đã đặt xe thành công! Đang kết nối tài xế.'
-                    : 'Đã tạo đơn giao hàng thành công!'))),
+                    : (_isFoodOrder
+                        ? 'Đã đặt đồ ăn thành công! Đang kết nối shipper.'
+                        : 'Đã tạo đơn giao hàng thành công!')))),
       );
       final order = result['order'] as Map<String, dynamic>?;
       final orderId = (order?['id'] as num?)?.toInt();
@@ -704,7 +889,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: AppGradients.background),
+        decoration: BoxDecoration(gradient: AppGradients.background),
         child: SafeArea(
           child: Column(
             children: [
@@ -720,7 +905,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                         width: 40,
                         height: 40,
                         decoration: AppDeco.card(radius: 12),
-                        child: const Icon(Icons.arrow_back_ios_new_rounded,
+                        child: Icon(Icons.arrow_back_ios_new_rounded,
                             color: AppColors.textSecondary, size: 17),
                       ),
                     ),
@@ -755,92 +940,231 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                             children: [
                               SectionTitle(_isRide
                                   ? '1. Điểm đón & Điểm đến'
-                                  : '1. Tuyến đường & Địa chỉ'),
+                                  : (_isFoodOrder
+                                      ? '1. Thông tin nhận món'
+                                      : '1. Tuyến đường & Địa chỉ')),
                               const SizedBox(height: 16),
-                              Text(
-                                _pickupLabel,
-                                style: GoogleFonts.inter(
-                                  color: AppColors.accent,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: .8,
-                                ),
-                              ),
-                              if (_addresses.isNotEmpty) ...[
-                                const SizedBox(height: 10),
-                                _savedAddressField(pickup: true),
-                              ],
-                              const SizedBox(height: 10),
-                              TextFormField(
-                                controller: pickupNameCtrl,
-                                onChanged: (_) => setState(() {}),
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textPrimary, fontSize: 14),
-                                decoration: InputDecoration(
-                                  labelText: _isRide
-                                      ? 'Tên hành khách'
-                                      : 'Tên người gửi / Liên hệ',
-                                  prefixIcon: const Icon(Icons.person_outline),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              _addressField(pickup: true),
-                              const SizedBox(height: 10),
-                              _coordinateField(
-                                  pickupCoordinates,
-                                  _isRide
-                                      ? 'Tọa độ điểm đón'
-                                      : 'Tọa độ điểm lấy hàng'),
-                              const SizedBox(height: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: AppColors.surfaceElevated,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color:
-                                        AppColors.accent.withValues(alpha: .25),
+                              if (_isFoodOrder) ...[
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: AppColors.accent
+                                          .withValues(alpha: .28),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.storefront_rounded,
+                                              color: AppColors.accent,
+                                              size: 18),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              pickupNameCtrl.text
+                                                      .trim()
+                                                      .isNotEmpty
+                                                  ? pickupNameCtrl.text.trim()
+                                                  : 'Quán đối tác',
+                                              style: GoogleFonts.inter(
+                                                color: AppColors.textPrimary,
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                          if (widget.initialFoodSubtotal !=
+                                                  null &&
+                                              widget.initialFoodSubtotal! > 0)
+                                            Text(
+                                              _formatVnd(
+                                                  widget.initialFoodSubtotal!),
+                                              style: GoogleFonts.inter(
+                                                color: AppColors.gold,
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      if (descCtrl.text.trim().isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          descCtrl.text.trim(),
+                                          style: GoogleFonts.inter(
+                                            color: AppColors.textSecondary,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'Shipper sẽ tự động đến quán lấy món và giao tận nơi cho bạn.',
+                                        style: GoogleFonts.inter(
+                                          color: AppColors.textMuted,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                child: Row(
+                                const SizedBox(height: 16),
+                              ] else ...[
+                                Row(
                                   children: [
-                                    const Icon(Icons.gps_fixed_rounded,
-                                        color: AppColors.accent, size: 18),
-                                    const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
-                                        _isRide
-                                            ? 'Dùng GPS để lấy đúng vị trí đón bạn.'
-                                            : 'Dùng GPS nếu bạn đang ở điểm lấy hàng.',
+                                        _pickupLabel,
                                         style: GoogleFonts.inter(
-                                          color: AppColors.textSecondary,
+                                          color: AppColors.accent,
                                           fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: .8,
                                         ),
                                       ),
                                     ),
-                                    TextButton(
-                                      onPressed: isLocatingPickup
-                                          ? null
-                                          : _useCurrentPickupLocation,
-                                      child: Text(isLocatingPickup
-                                          ? 'Đang lấy…'
-                                          : (_isRide
-                                              ? 'Dùng GPS điểm đón'
-                                              : 'Dùng GPS cho điểm lấy')),
-                                    ),
+                                    if (_accountUser != null)
+                                      TextButton.icon(
+                                        onPressed: () =>
+                                            _applyAccountInfo(pickup: true),
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 4),
+                                        ),
+                                        icon: const Icon(
+                                            Icons.person_pin_rounded,
+                                            size: 15),
+                                        label: const Text(
+                                          'Dùng thông tin tài khoản',
+                                          style: TextStyle(fontSize: 11.5),
+                                        ),
+                                      ),
                                   ],
                                 ),
-                              ),
-                              const SizedBox(height: 18),
-                              Text(
-                                _deliveryLabel,
-                                style: GoogleFonts.inter(
-                                  color: AppColors.success,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: .8,
+                                if (_addresses.isNotEmpty) ...[
+                                  const SizedBox(height: 10),
+                                  _savedAddressField(pickup: true),
+                                ],
+                                const SizedBox(height: 10),
+                                TextFormField(
+                                  controller: pickupNameCtrl,
+                                  onChanged: (_) => setState(() {}),
+                                  style: GoogleFonts.inter(
+                                      color: AppColors.textPrimary,
+                                      fontSize: 14),
+                                  decoration: InputDecoration(
+                                    labelText: _isRide
+                                        ? 'Tên hành khách'
+                                        : 'Tên người gửi / Liên hệ',
+                                    prefixIcon:
+                                        const Icon(Icons.person_outline),
+                                  ),
                                 ),
+                                const SizedBox(height: 10),
+                                TextFormField(
+                                  controller: pickupPhoneCtrl,
+                                  keyboardType: TextInputType.phone,
+                                  style: GoogleFonts.inter(
+                                      color: AppColors.textPrimary,
+                                      fontSize: 14),
+                                  decoration: InputDecoration(
+                                    labelText: _isRide
+                                        ? 'Số điện thoại liên hệ đón'
+                                        : 'Số điện thoại người gửi',
+                                    hintText: '09xx xxx xxx',
+                                    prefixIcon: const Icon(Icons.phone_outlined),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                _addressField(pickup: true),
+                                const SizedBox(height: 10),
+                                _coordinateField(
+                                    pickupCoordinates,
+                                    _isRide
+                                        ? 'Tọa độ điểm đón'
+                                        : 'Tọa độ điểm lấy hàng'),
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: AppColors.accent
+                                          .withValues(alpha: .25),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.gps_fixed_rounded,
+                                          color: AppColors.accent, size: 18),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          _isRide
+                                              ? 'Dùng GPS để lấy đúng vị trí đón bạn.'
+                                              : 'Dùng GPS nếu bạn đang ở điểm lấy hàng.',
+                                          style: GoogleFonts.inter(
+                                            color: AppColors.textSecondary,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: isLocatingPickup
+                                            ? null
+                                            : _useCurrentPickupLocation,
+                                        child: Text(isLocatingPickup
+                                            ? 'Đang lấy…'
+                                            : (_isRide
+                                                ? 'Dùng GPS điểm đón'
+                                                : 'Dùng GPS cho điểm lấy')),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 18),
+                              ],
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      _deliveryLabel,
+                                      style: GoogleFonts.inter(
+                                        color: AppColors.success,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: .8,
+                                      ),
+                                    ),
+                                  ),
+                                  if (!_isRide && _accountUser != null)
+                                    TextButton.icon(
+                                      onPressed: () =>
+                                          _applyAccountInfo(pickup: false),
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                      ),
+                                      icon: const Icon(
+                                          Icons.person_pin_rounded,
+                                          size: 15),
+                                      label: const Text(
+                                        'Dùng thông tin tài khoản',
+                                        style: TextStyle(fontSize: 11.5),
+                                      ),
+                                    ),
+                                ],
                               ),
                               if (_addresses.isNotEmpty) ...[
                                 const SizedBox(height: 10),
@@ -861,50 +1185,67 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                         Icon(Icons.person_pin_circle_outlined),
                                   ),
                                 ),
+                                const SizedBox(height: 10),
+                                TextFormField(
+                                  controller: deliveryPhoneCtrl,
+                                  keyboardType: TextInputType.phone,
+                                  style: GoogleFonts.inter(
+                                      color: AppColors.textPrimary,
+                                      fontSize: 14),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Số điện thoại người nhận',
+                                    hintText: '09xx xxx xxx',
+                                    prefixIcon: Icon(Icons.phone_outlined),
+                                  ),
+                                ),
                               ],
                               const SizedBox(height: 10),
                               _addressField(pickup: false),
+                              if (_isFoodOrder) ...[
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: AppColors.success
+                                          .withValues(alpha: .28),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.my_location_rounded,
+                                          color: AppColors.success, size: 18),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Lấy nhanh vị trí hiện tại để giao món.',
+                                          style: GoogleFonts.inter(
+                                            color: AppColors.textSecondary,
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: isLocatingDelivery
+                                            ? null
+                                            : _useCurrentDeliveryLocation,
+                                        child: Text(isLocatingDelivery
+                                            ? 'Đang lấy…'
+                                            : 'Dùng GPS'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
                         const SizedBox(height: 18),
 
-                        // ── Live Route Preview ──────────────────────
-                        DeliveryRouteCard(
-                          pickupTitle: pickupNameCtrl.text.trim().isEmpty
-                              ? (_isRide ? 'Hành khách' : 'Người gửi')
-                              : pickupNameCtrl.text.trim(),
-                          pickupAddress: pickupAddrCtrl.text.trim().isEmpty
-                              ? (_isRide
-                                  ? 'Vui lòng nhập điểm đón ở trên'
-                                  : 'Vui lòng nhập điểm lấy hàng ở trên')
-                              : pickupAddrCtrl.text.trim(),
-                          deliveryTitle: _isRide
-                              ? 'Điểm đến'
-                              : (deliveryNameCtrl.text.trim().isEmpty
-                                  ? 'Người nhận'
-                                  : deliveryNameCtrl.text.trim()),
-                          deliveryAddress: deliveryAddrCtrl.text.trim().isEmpty
-                              ? (_isRide
-                                  ? 'Vui lòng nhập điểm đến ở trên'
-                                  : 'Vui lòng nhập điểm giao hàng ở trên')
-                              : deliveryAddrCtrl.text.trim(),
-                          status: 'searching_driver',
-                          isRide: _isRide,
-                          pickupPinLabel: _isRide ? 'ĐIỂM ĐÓN' : null,
-                          deliveryPinLabel: _isRide ? 'ĐIỂM ĐẾN' : null,
-                          pickupLatitude:
-                              _coordinates(pickupCoordinates.text)?.latitude,
-                          pickupLongitude:
-                              _coordinates(pickupCoordinates.text)?.longitude,
-                          deliveryLatitude:
-                              _coordinates(deliveryCoordinates.text)?.latitude,
-                          deliveryLongitude:
-                              _coordinates(deliveryCoordinates.text)?.longitude,
-                        ),
-                        const SizedBox(height: 18),
-
-                        // ── Service Selection ───────────────────────
+                        // ── Service Selection / Discount ────────────
                         Container(
                           padding: const EdgeInsets.all(20),
                           decoration: AppDeco.card(),
@@ -913,124 +1254,149 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                             children: [
                               SectionTitle(_isRide
                                   ? '2. Xe máy & Ghi chú đón'
-                                  : '2. Chọn dịch vụ & Hàng hóa'),
-                              const SizedBox(height: 14),
-                              if (_isRide)
-                                _ServiceChoiceCard(
-                                  title: 'Xe máy',
-                                  subtitle: 'Nhanh gọn · Tiết kiệm',
-                                  icon: Icons.two_wheeler_rounded,
-                                  selected: true,
-                                  onTap: () {},
-                                )
-                              else
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _ServiceChoiceCard(
-                                        title: 'Tiêu chuẩn',
-                                        subtitle: '24 - 48 giờ',
-                                        icon: Icons.local_shipping_outlined,
-                                        selected: selectedService == 'standard',
-                                        onTap: () => setState(() {
-                                          selectedService = 'standard';
-                                          quote = null;
-                                        }),
+                                  : (_isFoodOrder
+                                      ? '2. Mã giảm giá'
+                                      : '2. Chọn dịch vụ & Hàng hóa')),
+                              if (!_isFoodOrder) ...[
+                                const SizedBox(height: 14),
+                                if (_isRide)
+                                  _ServiceChoiceCard(
+                                    title: 'Xe máy',
+                                    subtitle: 'Nhanh gọn · Tiết kiệm',
+                                    icon: Icons.two_wheeler_rounded,
+                                    selected: true,
+                                    onTap: () {},
+                                  )
+                                else
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _ServiceChoiceCard(
+                                          title: 'Tiêu chuẩn',
+                                          subtitle: '24 - 48 giờ',
+                                          icon: Icons.local_shipping_outlined,
+                                          selected:
+                                              selectedService == 'standard',
+                                          onTap: () => setState(() {
+                                            selectedService = 'standard';
+                                            quote = null;
+                                          }),
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: _ServiceChoiceCard(
-                                        title: 'Hỏa tốc',
-                                        subtitle: '4 - 6 giờ',
-                                        icon: Icons.bolt_rounded,
-                                        selected: selectedService == 'express',
-                                        onTap: () => setState(() {
-                                          selectedService = 'express';
-                                          quote = null;
-                                        }),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: _ServiceChoiceCard(
+                                          title: 'Hỏa tốc',
+                                          subtitle: '4 - 6 giờ',
+                                          icon: Icons.bolt_rounded,
+                                          selected:
+                                              selectedService == 'express',
+                                          onTap: () => setState(() {
+                                            selectedService = 'express';
+                                            quote = null;
+                                          }),
+                                        ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              const SizedBox(height: 16),
-                              TextFormField(
-                                controller: descCtrl,
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textPrimary, fontSize: 14),
-                                decoration: InputDecoration(
-                                  labelText: _isRide
-                                      ? 'Ghi chú cho tài xế (không bắt buộc)'
-                                      : 'Mô tả hàng hóa / món ăn',
-                                  hintText: _packageHint,
-                                  prefixIcon: Icon(_isRide
-                                      ? Icons.edit_note_rounded
-                                      : Icons.inventory_2_outlined),
-                                ),
-                              ),
-                              if (!_isRide) ...[
-                                const SizedBox(height: 12),
+                                    ],
+                                  ),
+                                const SizedBox(height: 16),
                                 TextFormField(
-                                  controller: weightCtrl,
-                                  onChanged: (_) =>
-                                      setState(() => _estimate = null),
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                          decimal: true),
+                                  controller: descCtrl,
                                   style: GoogleFonts.inter(
                                       color: AppColors.textPrimary,
                                       fontSize: 14),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Khối lượng (kg)',
-                                    prefixIcon: Icon(Icons.scale_outlined),
+                                  decoration: InputDecoration(
+                                    labelText: _isRide
+                                        ? 'Ghi chú cho tài xế (không bắt buộc)'
+                                        : 'Mô tả hàng hóa / món ăn',
+                                    hintText: _packageHint,
+                                    prefixIcon: Icon(_isRide
+                                        ? Icons.edit_note_rounded
+                                        : Icons.inventory_2_outlined),
                                   ),
                                 ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: TextFormField(
-                                        controller: lengthCtrl,
-                                        onChanged: (_) =>
-                                            setState(() => _estimate = null),
-                                        keyboardType: TextInputType.number,
-                                        style: GoogleFonts.inter(
-                                            color: AppColors.textPrimary,
-                                            fontSize: 13),
-                                        decoration: const InputDecoration(
-                                            labelText: 'Dài (cm)'),
-                                      ),
+                                if (!_isRide) ...[
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    controller: weightCtrl,
+                                    onChanged: (_) =>
+                                        setState(() => _estimate = null),
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                            decimal: true),
+                                    style: GoogleFonts.inter(
+                                        color: AppColors.textPrimary,
+                                        fontSize: 14),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Khối lượng (kg)',
+                                      prefixIcon: Icon(Icons.scale_outlined),
                                     ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: TextFormField(
-                                        controller: widthCtrl,
-                                        onChanged: (_) =>
-                                            setState(() => _estimate = null),
-                                        keyboardType: TextInputType.number,
-                                        style: GoogleFonts.inter(
-                                            color: AppColors.textPrimary,
-                                            fontSize: 13),
-                                        decoration: const InputDecoration(
-                                            labelText: 'Rộng (cm)'),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextFormField(
+                                          controller: lengthCtrl,
+                                          onChanged: (_) =>
+                                              setState(() => _estimate = null),
+                                          keyboardType: TextInputType.number,
+                                          style: GoogleFonts.inter(
+                                              color: AppColors.textPrimary,
+                                              fontSize: 13),
+                                          decoration: const InputDecoration(
+                                              labelText: 'Dài (cm)'),
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: TextFormField(
-                                        controller: heightCtrl,
-                                        onChanged: (_) =>
-                                            setState(() => _estimate = null),
-                                        keyboardType: TextInputType.number,
-                                        style: GoogleFonts.inter(
-                                            color: AppColors.textPrimary,
-                                            fontSize: 13),
-                                        decoration: const InputDecoration(
-                                            labelText: 'Cao (cm)'),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: TextFormField(
+                                          controller: widthCtrl,
+                                          onChanged: (_) =>
+                                              setState(() => _estimate = null),
+                                          keyboardType: TextInputType.number,
+                                          style: GoogleFonts.inter(
+                                              color: AppColors.textPrimary,
+                                              fontSize: 13),
+                                          decoration: const InputDecoration(
+                                              labelText: 'Rộng (cm)'),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: TextFormField(
+                                          controller: heightCtrl,
+                                          onChanged: (_) =>
+                                              setState(() => _estimate = null),
+                                          keyboardType: TextInputType.number,
+                                          style: GoogleFonts.inter(
+                                              color: AppColors.textPrimary,
+                                              fontSize: 13),
+                                          decoration: const InputDecoration(
+                                              labelText: 'Cao (cm)'),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (widget.initialCategory == 'delivery') ...[
+                                    const SizedBox(height: 12),
+                                    TextFormField(
+                                      controller: codCtrl,
+                                      keyboardType: TextInputType.number,
+                                      style: GoogleFonts.inter(
+                                          color: AppColors.textPrimary,
+                                          fontSize: 14),
+                                      decoration: const InputDecoration(
+                                        labelText:
+                                            'Tiền thu hộ COD (đ - không bắt buộc)',
+                                        hintText:
+                                            'VD: 250000 (để trống nếu không thu hộ)',
+                                        prefixIcon:
+                                            Icon(Icons.payments_outlined),
                                       ),
                                     ),
                                   ],
-                                ),
+                                ],
                               ],
                               const SizedBox(height: 12),
                               Row(
@@ -1145,14 +1511,28 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                         ],
 
                         OutlineGlowButton(
-                          label: _isEstimating
-                              ? 'Đang tính cước...'
-                              : 'Tính giá cước dự kiến',
+                          label: (isCalculating || _isEstimating)
+                              ? 'Đang tính phí ship...'
+                              : (_isFoodOrder
+                                  ? 'Tính phí ship theo khoảng cách'
+                                  : 'Tính giá cước dự kiến'),
                           icon: Icons.calculate_outlined,
                           onPressed:
                               _isEstimating || isCalculating || isSubmitting
                                   ? null
-                                  : _estimatePrice,
+                                  : () {
+                                      if (_isFoodOrder ||
+                                          (pickupAddrCtrl.text
+                                                  .trim()
+                                                  .isNotEmpty &&
+                                              deliveryAddrCtrl.text
+                                                  .trim()
+                                                  .isNotEmpty)) {
+                                        _calculatePrice();
+                                      } else {
+                                        _estimatePrice();
+                                      }
+                                    },
                         ),
                         if (_estimate case final estimate?) ...[
                           const SizedBox(height: 12),
@@ -1174,6 +1554,92 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                         ],
                         const SizedBox(height: 16),
 
+                        // ── Phương thức thanh toán ─────────────────
+                        Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: AppDeco.card(),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SectionTitle('3. Phương thức thanh toán'),
+                              const SizedBox(height: 12),
+                              _paymentOptionTile(
+                                value: 'cod',
+                                icon: Icons.payments_outlined,
+                                title: _isRide
+                                    ? 'Tiền mặt khi kết thúc chuyến'
+                                    : (widget.initialCategory == 'food'
+                                        ? 'Thanh toán khi nhận đồ ăn'
+                                        : 'Thanh toán khi nhận hàng (COD)'),
+                                subtitle: _isRide
+                                    ? 'Trả tiền mặt trực tiếp cho tài xế'
+                                    : 'Thanh toán tiền mặt cho shipper khi nhận',
+                              ),
+                              const SizedBox(height: 10),
+                              _paymentOptionTile(
+                                value: 'wallet',
+                                icon: Icons.account_balance_wallet_outlined,
+                                title: 'Thanh toán qua Ví ShipMatch',
+                                subtitle: _walletBalance != null
+                                    ? 'Số dư ví: ${_formatVnd(_walletBalance!)}'
+                                    : 'Trừ trực tiếp từ ví điện tử (tự hoàn nếu hủy)',
+                              ),
+                              if (widget.initialFoodSubtotal != null &&
+                                  widget.initialFoodSubtotal! > 0) ...[
+                                const SizedBox(height: 10),
+                                _PriceRow(
+                                  'Tiền món ăn',
+                                  _formatVnd(widget.initialFoodSubtotal!),
+                                  valueColor: AppColors.gold,
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: AppColors.gold.withValues(alpha: .10),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppColors.gold.withValues(alpha: .35),
+                                  ),
+                                ),
+                                child: SwitchListTile.adaptive(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  secondary: const Icon(
+                                    Icons.monetization_on_rounded,
+                                    color: AppColors.gold,
+                                    size: 24,
+                                  ),
+                                  title: Text(
+                                    'Dùng Xu thưởng ($_availableCoins xu)',
+                                    style: GoogleFonts.inter(
+                                      color: AppColors.textPrimary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    _availableCoins > 0
+                                        ? 'Giảm tối đa ${_formatVnd(_availableCoins * _vndPerCoin)} vào chuyến này (1 xu = ${_formatVnd(_vndPerCoin)})'
+                                        : 'Hoàn thành chuyến để tích xu (10.000đ = 1 xu)',
+                                    style: GoogleFonts.inter(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                  value: _useCoins && _availableCoins > 0,
+                                  onChanged: _availableCoins > 0 && !isSubmitting
+                                      ? (v) => setState(() => _useCoins = v)
+                                      : null,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
                         // ── Price Breakdown & Submit ────────────────
                         if (quote != null && breakdown != null)
                           Container(
@@ -1182,49 +1648,108 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('Chi tiết cước phí',
+                                Text(
+                                    _isFoodOrder
+                                        ? 'Chi tiết phí ship & thanh toán'
+                                        : 'Chi tiết cước phí',
                                     style: GoogleFonts.inter(
                                       color: AppColors.textPrimary,
                                       fontSize: 16,
                                       fontWeight: FontWeight.w800,
                                     )),
                                 const SizedBox(height: 14),
-                                _PriceRow('Phí cơ bản',
-                                    _formatVnd(breakdown['baseFee'] ?? 0)),
-                                _PriceRow('Phí khoảng cách',
-                                    _formatVnd(breakdown['distanceFee'] ?? 0)),
-                                _PriceRow('Phí khối lượng',
-                                    _formatVnd(breakdown['weightFee'] ?? 0)),
-                                _PriceRow(
-                                    'Phụ phí dịch vụ',
-                                    _formatVnd(
-                                        breakdown['serviceSurcharge'] ?? 0)),
-                                if ((breakdown['bulkySurcharge'] ?? 0) > 0)
+                                if (quote!['distanceKm'] != null)
                                   _PriceRow(
-                                      'Phí hàng cồng kềnh',
+                                    _isFoodOrder
+                                        ? 'Khoảng cách từ quán'
+                                        : 'Quãng đường',
+                                    '${(quote!['distanceKm'] as num).toStringAsFixed(1)} km',
+                                  ),
+                                _PriceRow(
+                                    _isFoodOrder
+                                        ? 'Phí ship cơ bản'
+                                        : 'Phí cơ bản',
+                                    _formatVnd(breakdown['baseFee'] ?? 0)),
+                                _PriceRow(
+                                    _isFoodOrder
+                                        ? 'Phí ship theo khoảng cách'
+                                        : 'Phí khoảng cách',
+                                    _formatVnd(breakdown['distanceFee'] ?? 0)),
+                                if (!_isFoodOrder) ...[
+                                  _PriceRow('Phí khối lượng',
+                                      _formatVnd(breakdown['weightFee'] ?? 0)),
+                                  _PriceRow(
+                                      'Phụ phí dịch vụ',
                                       _formatVnd(
-                                          breakdown['bulkySurcharge'] ?? 0)),
+                                          breakdown['serviceSurcharge'] ?? 0)),
+                                  if ((breakdown['bulkySurcharge'] ?? 0) > 0)
+                                    _PriceRow(
+                                        'Phí hàng cồng kềnh',
+                                        _formatVnd(
+                                            breakdown['bulkySurcharge'] ?? 0)),
+                                ],
+                                if (widget.initialFoodSubtotal != null &&
+                                    widget.initialFoodSubtotal! > 0)
+                                  _PriceRow(
+                                    'Tiền món ăn',
+                                    _formatVnd(widget.initialFoodSubtotal!),
+                                    valueColor: AppColors.gold,
+                                  ),
                                 if ((breakdown['discount'] ?? 0) > 0)
                                   _PriceRow(
                                     'Giảm giá',
                                     '-${_formatVnd(breakdown['discount'] ?? 0)}',
                                     valueColor: AppColors.success,
                                   ),
+                                if (_useCoins && _availableCoins > 0) ...[
+                                  Builder(builder: (_) {
+                                    final baseTotal =
+                                        ((quote!['quotedAmount'] as num?) ?? 0)
+                                                .toDouble() +
+                                            (widget.initialFoodSubtotal ?? 0);
+                                    final maxCoinDiscount =
+                                        (_availableCoins * _vndPerCoin)
+                                            .toDouble();
+                                    final appliedCoinDiscount =
+                                        maxCoinDiscount > baseTotal
+                                            ? baseTotal
+                                            : maxCoinDiscount;
+                                    return _PriceRow(
+                                      'Dùng Xu thưởng',
+                                      '-${_formatVnd(appliedCoinDiscount)}',
+                                      valueColor: AppColors.gold,
+                                    );
+                                  }),
+                                ],
                                 Divider(
                                     color: AppColors.textMuted
                                         .withValues(alpha: .2),
                                     height: 24),
-                                _PriceRow(
-                                  'Tổng thanh toán',
-                                  _formatVnd(quote!['quotedAmount'] ?? 0),
-                                  bold: true,
-                                  valueColor: AppColors.accent,
-                                ),
+                                Builder(builder: (_) {
+                                  final baseTotal =
+                                      ((quote!['quotedAmount'] as num?) ?? 0)
+                                              .toDouble() +
+                                          (widget.initialFoodSubtotal ?? 0);
+                                  final coinDiscount =
+                                      (_useCoins && _availableCoins > 0)
+                                          ? ((_availableCoins * _vndPerCoin)
+                                                  .toDouble())
+                                              .clamp(0.0, baseTotal)
+                                          : 0.0;
+                                  return _PriceRow(
+                                    'Tổng thanh toán',
+                                    _formatVnd(baseTotal - coinDiscount),
+                                    bold: true,
+                                    valueColor: AppColors.accent,
+                                  );
+                                }),
                                 const SizedBox(height: 18),
                                 GlowButton(
                                   label: _isRide
                                       ? 'Xác nhận đặt xe'
-                                      : 'Xác nhận tạo đơn giao hàng',
+                                      : (_isFoodOrder
+                                          ? 'Xác nhận đặt đồ ăn'
+                                          : 'Xác nhận tạo đơn giao hàng'),
                                   icon: Icons.check_circle_outline_rounded,
                                   onPressed: isSubmitting ? null : _submitOrder,
                                   isLoading: isSubmitting,
@@ -1236,10 +1761,14 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                           GlowButton(
                             label: _isRide
                                 ? 'Đặt xe ngay'
-                                : 'Tạo đơn giao hàng ngay',
+                                : (_isFoodOrder
+                                    ? 'Đặt đồ ăn ngay'
+                                    : 'Tạo đơn giao hàng ngay'),
                             icon: _isRide
                                 ? Icons.two_wheeler_rounded
-                                : Icons.send_rounded,
+                                : (_isFoodOrder
+                                    ? Icons.restaurant_rounded
+                                    : Icons.send_rounded),
                             onPressed: isSubmitting ? null : _submitOrder,
                             isLoading: isSubmitting,
                           ),
@@ -1250,6 +1779,73 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+  Widget _paymentOptionTile({
+    required String value,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    final selected = _paymentMethod == value;
+    return GestureDetector(
+      onTap: isSubmitting ? null : () => setState(() => _paymentMethod = value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.accent.withValues(alpha: .12)
+              : AppColors.surfaceElevated,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected
+                ? AppColors.accent
+                : AppColors.textMuted.withValues(alpha: .22),
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              color: selected ? AppColors.accent : AppColors.textSecondary,
+              size: 22,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: GoogleFonts.inter(
+                      color: AppColors.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: GoogleFonts.inter(
+                      color: AppColors.textSecondary,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              selected
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_off_rounded,
+              color: selected ? AppColors.accent : AppColors.textMuted,
+              size: 20,
+            ),
+          ],
         ),
       ),
     );

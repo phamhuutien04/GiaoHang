@@ -10,9 +10,9 @@ class _ServiceCategoryGrid extends StatelessWidget {
       (
         id: 'ride',
         title: 'Đặt xe',
-        subtitle: 'Xe máy • Ô tô 4-7 chỗ',
+        subtitle: 'Xe máy • Nhanh gọn',
         badge: 'Nhanh 3p',
-        icon: Icons.directions_car_filled_rounded,
+        icon: Icons.two_wheeler_rounded,
         gradient: const [Color(0xFF00D4FF), Color(0xFF0077FF)],
         glowColor: AppColors.accent,
       ),
@@ -34,20 +34,11 @@ class _ServiceCategoryGrid extends StatelessWidget {
         gradient: const [Color(0xFFFFB800), Color(0xFFFF6B00)],
         glowColor: AppColors.gold,
       ),
-      (
-        id: 'mart',
-        title: 'Đi chợ',
-        subtitle: 'Thực phẩm tươi mỗi ngày',
-        badge: 'Mới',
-        icon: Icons.shopping_bag_rounded,
-        gradient: const [Color(0xFF00E087), Color(0xFF00A86B)],
-        glowColor: AppColors.success,
-      ),
     ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cols = constraints.maxWidth >= 700 ? 4 : 2;
+        final cols = constraints.maxWidth >= 600 ? 3 : 2;
         return GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -84,8 +75,9 @@ class _ServiceCategoryGrid extends StatelessWidget {
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) =>
-                          CreateOrderScreen(initialCategory: item.id),
+                      builder: (_) => item.id == 'food'
+                          ? const FoodMarketplaceScreen()
+                          : CreateOrderScreen(initialCategory: item.id),
                     ),
                   ),
                   child: Padding(

@@ -122,7 +122,7 @@ class _LoginScreenState extends State<LoginScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: AppGradients.background),
+        decoration: BoxDecoration(gradient: AppGradients.background),
         child: SafeArea(
           child: FadeTransition(
             opacity: _fadeAnim,
@@ -137,8 +137,13 @@ class _LoginScreenState extends State<LoginScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // ── Brand ──────────────────────────────
-                        const _LoginBrand(),
+                        // ── Brand & Theme Toggle ───────────────
+                        const Row(
+                          children: [
+                            Expanded(child: _LoginBrand()),
+                            ThemeToggleButton(),
+                          ],
+                        ),
                         const SizedBox(height: 44),
 
                         // ── Heading ────────────────────────────

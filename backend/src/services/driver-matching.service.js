@@ -1,4 +1,5 @@
 const db = require('../db');
+const { geocodeAddress } = require('./geocode');
 
 const haversineKm = (lat1, lon1, lat2, lon2) => {
   const rad = value => Number(value) * Math.PI / 180;
@@ -11,11 +12,22 @@ const haversineKm = (lat1, lon1, lat2, lon2) => {
 
 async function proposeNearestDriver(orderId) {
   const [[order]] = await db.execute(
-    `SELECT id, pickup_latitude, pickup_longitude, current_status
+    `SELECT id, pickup_address, pickup_latitude, pickup_longitude, current_status
      FROM orders WHERE id=? LIMIT 1`,
     [orderId]
   );
-  if (!order || order.pickup_latitude == null || order.pickup_longitude == null) return null;
+  if (!order) return null;
+  if (order.pickup_latitude == null || order.pickup_longitude == null) {
+    if (!order.pickup_address) return null;
+    const geo = await geocodeAddress(order.pickup_address);
+    if (!geo) return null;
+    order.pickup_latitude = geo.latitude;
+    order.pickup_longitude = geo.longitude;
+    await db.execute(
+      'UPDATE orders SET pickup_latitude=?, pickup_longitude=? WHERE id=? AND pickup_latitude IS NULL',
+      [geo.latitude, geo.longitude, order.id]
+    ).catch(() => {});
+  }
 
   const [drivers] = await db.execute(
     `SELECT dp.user_id, dp.current_latitude, dp.current_longitude, dp.rating,
@@ -97,9 +109,8 @@ async function matchWaitingOrders() {
   const [orders] = await db.execute(
     `SELECT id FROM orders
      WHERE assigned_driver_user_id IS NULL
-       AND pickup_latitude IS NOT NULL AND pickup_longitude IS NOT NULL
        AND COALESCE(current_status,'') IN ('pending_assignment','searching_driver')
-     ORDER BY created_at ASC LIMIT 50`
+     ORDER BY created_at DESC LIMIT 50`
   );
   for (const order of orders) await proposeNearestDriver(order.id);
 }

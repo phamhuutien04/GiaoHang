@@ -89,12 +89,26 @@ class AuthService {
     required String email,
     required String password,
     required String phone,
+    String role = 'customer',
+    String? businessName,
+    String? taxCode,
+    String? shopAddress,
+    String? shopCategory,
   }) async =>
       (await _post('/auth/register', {
         'fullName': fullName.trim(),
         'email': email.trim(),
         'password': password,
         'phone': phone.trim(),
+        'role': role,
+        if (businessName != null && businessName.trim().isNotEmpty)
+          'businessName': businessName.trim(),
+        if (taxCode != null && taxCode.trim().isNotEmpty)
+          'taxCode': taxCode.trim(),
+        if (shopAddress != null && shopAddress.trim().isNotEmpty)
+          'shopAddress': shopAddress.trim(),
+        if (shopCategory != null && shopCategory.trim().isNotEmpty)
+          'shopCategory': shopCategory.trim(),
       }))['user'] as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> currentUser() async {
@@ -184,19 +198,19 @@ class AuthService {
       if (method == 'GET')
         response = await http
             .get(uri, headers: headers)
-            .timeout(const Duration(seconds: 15));
+            .timeout(const Duration(seconds: 25));
       else if (method == 'POST')
         response = await http
             .post(uri, headers: headers, body: jsonEncode(data ?? {}))
-            .timeout(const Duration(seconds: 15));
+            .timeout(const Duration(seconds: 25));
       else if (method == 'PATCH')
         response = await http
             .patch(uri, headers: headers, body: jsonEncode(data ?? {}))
-            .timeout(const Duration(seconds: 15));
+            .timeout(const Duration(seconds: 25));
       else
         response = await http
             .delete(uri, headers: headers)
-            .timeout(const Duration(seconds: 15));
+            .timeout(const Duration(seconds: 25));
       final body = _decodeBody(response.body);
       if (response.statusCode < 200 || response.statusCode >= 300)
         throw AuthException(body['message'] as String? ?? 'Yêu cầu thất bại.');
@@ -447,6 +461,7 @@ class AuthService {
   Future<Map<String, dynamic>> updateAdminPricingSettings({
     required double commissionPercent,
     double? rideCommissionPercent,
+    double? shopCommissionPercent,
     required double includedWeightKg,
     required double feePerKg,
     required double volumeDivisor,
@@ -456,6 +471,8 @@ class AuthService {
         'commissionPercent': commissionPercent,
         if (rideCommissionPercent != null)
           'rideCommissionPercent': rideCommissionPercent,
+        if (shopCommissionPercent != null)
+          'shopCommissionPercent': shopCommissionPercent,
         'includedWeightKg': includedWeightKg,
         'feePerKg': feePerKg,
         'volumeDivisor': volumeDivisor,
@@ -474,6 +491,16 @@ class AuthService {
       _request('PATCH', '/admin/withdrawals/$id/review', data: {
         'status': status,
         'reviewNote': reviewNote,
+      });
+
+  Future<Map<String, dynamic>> reportFoodBombOrder(
+    int orderId, {
+    required String proofImageBase64,
+    String? note,
+  }) =>
+      _request('POST', '/driver/orders/$orderId/report-bomb', data: {
+        'proofImageBase64': proofImageBase64,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
       });
 
   Future<Map<String, dynamic>> registerBusiness(
@@ -525,6 +552,53 @@ class AuthService {
 
   Future<List<dynamic>> myBusinesses() async =>
       (await _request('GET', '/businesses/me'))['businesses'] as List<dynamic>;
+
+  Future<Map<String, dynamic>> updateBusiness(
+          int businessId, Map<String, dynamic> data) =>
+      _request('PATCH', '/businesses/$businessId', data: data);
+
+  Future<Map<String, dynamic>> businessOrders(int businessId) =>
+      _request('GET', '/businesses/$businessId/orders');
+
+  Future<Map<String, dynamic>> businessOrderDetail(
+          int businessId, int orderId) =>
+      _request('GET', '/businesses/$businessId/orders/$orderId');
+
+  Future<Map<String, dynamic>> businessProductsDetail(int businessId) =>
+      _request('GET', '/businesses/$businessId/products');
+
+  Future<List<dynamic>> businessProducts(int businessId) async =>
+      (await businessProductsDetail(businessId))['products'] as List<dynamic>;
+
+  Future<Map<String, dynamic>> createBusinessProduct(
+          int businessId, Map<String, dynamic> data) =>
+      _request('POST', '/businesses/$businessId/products', data: data);
+
+  Future<Map<String, dynamic>> updateBusinessProduct(
+          int businessId, int productId, Map<String, dynamic> data) =>
+      _request('PATCH', '/businesses/$businessId/products/$productId',
+          data: data);
+
+  Future<Map<String, dynamic>> deleteBusinessProduct(
+          int businessId, int productId) =>
+      _request('DELETE', '/businesses/$businessId/products/$productId');
+
+  Future<List<dynamic>> marketplaceProducts({String? category}) async {
+    final query = (category != null && category.isNotEmpty)
+        ? '?${Uri(queryParameters: {'category': category}).query}'
+        : '';
+    return (await _request(
+            'GET', '/businesses/marketplace/products$query'))['products']
+        as List<dynamic>;
+  }
+
+  Future<List<dynamic>> adminBusinesses() async =>
+      (await _request('GET', '/admin/businesses'))['businesses'] as List<dynamic>;
+
+  Future<void> setAdminBusinessStatus(int id, String status) async {
+    await _request('PATCH', '/admin/businesses/$id/status',
+        data: {'status': status});
+  }
 
   Future<List<dynamic>> deliveryServices(double weightKg) async {
     final query = Uri(queryParameters: {'weightKg': weightKg.toString()}).query;
@@ -609,8 +683,29 @@ class AuthService {
   Future<Map<String, dynamic>> getWallet() async =>
       _request('GET', '/wallet');
 
-  Future<Map<String, dynamic>> createDeposit(double amount) async =>
-      _request('POST', '/wallet/deposit', data: {'amount': amount});
+  Future<Map<String, dynamic>> createDeposit(
+    double amount, {
+    String provider = 'payos',
+  }) async =>
+      _request('POST', '/wallet/deposit', data: {
+        'amount': amount.round(),
+        'provider': provider,
+      });
+
+  Future<Map<String, dynamic>> confirmDeposit(
+    String txnRef, {
+    String provider = 'payos',
+  }) async =>
+      _request('POST', '/wallet/deposit/confirm', data: {
+        'txnRef': txnRef,
+        'provider': provider,
+      });
+
+  Future<Map<String, dynamic>> getCoins() async =>
+      _request('GET', '/wallet/coins');
+
+  Future<Map<String, dynamic>> redeemCoins(int coins) async =>
+      _request('POST', '/wallet/coins/redeem', data: {'coins': coins});
 
   Future<Map<String, dynamic>> getWalletTransactions({int page = 1, int limit = 20}) async {
     final query = Uri(queryParameters: {

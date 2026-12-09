@@ -1,20 +1,33 @@
 part of '../dashboard_screen.dart';
 
-const _profilePanelColor = Color(0xFF142238);
-const _profileOutline = Color(0xFF2B3D58);
-const _profileLabel = Color(0xFFACBBD1);
+Color get _profilePanelColor => AppColors.surfaceCard;
+Color get _profileOutline => AppThemeController.isDark
+    ? const Color(0xFF2B3D58)
+    : const Color(0xFFDCE5F2);
+Color get _profileLabel => AppColors.textSecondary;
 
 BoxDecoration _profilePanel({bool identity = false}) => BoxDecoration(
       color: _profilePanelColor,
       gradient: identity
-          ? const LinearGradient(
-              colors: [Color(0xFF163650), _profilePanelColor],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            )
+          ? (AppThemeController.isDark
+              ? const LinearGradient(
+                  colors: [Color(0xFF163650), Color(0xFF142238)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                )
+              : AppGradients.heroBlue)
           : null,
       border: Border.all(color: _profileOutline),
       borderRadius: BorderRadius.circular(16),
+      boxShadow: AppThemeController.isDark
+          ? null
+          : [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: .05),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
     );
 
 class _ProfileView extends StatelessWidget {
@@ -82,7 +95,7 @@ class _ProfileView extends StatelessWidget {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text('Thông tin liên hệ',
+                    Text('Thông tin liên hệ',
                         style: TextStyle(
                             color: AppColors.textPrimary,
                             fontSize: 17,
@@ -90,7 +103,7 @@ class _ProfileView extends StatelessWidget {
                     const SizedBox(height: 6),
                     for (final (index, field) in fields.indexed) ...[
                       if (index > 0)
-                        const Divider(height: 1, color: _profileOutline),
+                        Divider(height: 1, color: _profileOutline),
                       _ProfileInfoRow(
                           icon: field.$1, label: field.$2, value: field.$3),
                     ],
@@ -113,14 +126,14 @@ class _ProfileView extends StatelessWidget {
                                           CrossAxisAlignment.start,
                                       children: [
                                     Text(name,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           color: AppColors.textPrimary,
                                           fontSize: 21,
                                           fontWeight: FontWeight.w800,
                                         )),
                                     const SizedBox(height: 4),
                                     Text(_roleName(role),
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                             color: _profileLabel,
                                             fontSize: 13,
                                             fontWeight: FontWeight.w600)),
@@ -572,7 +585,7 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Ví điện tử & Rút tiền',
                       style: TextStyle(
@@ -657,27 +670,41 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
                           children: [
-                            Expanded(
-                              child: FilledButton.icon(
-                                onPressed: () =>
-                                    _showWithdrawDialog(balance, banks),
-                                icon: const Icon(Icons.account_balance_rounded,
-                                    size: 17),
-                                label: const Text('Yêu cầu rút tiền'),
+                            FilledButton.icon(
+                              onPressed: () => showWalletDepositFlow(
+                                context,
+                                auth: _auth,
+                                onSuccess: _reload,
                               ),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.success,
+                                foregroundColor: Colors.white,
+                              ),
+                              icon: const Icon(Icons.add_circle_outline_rounded,
+                                  size: 17),
+                              label: const Text('Nạp tiền'),
                             ),
-                            const SizedBox(width: 8),
+                            FilledButton.icon(
+                              onPressed: () =>
+                                  _showWithdrawDialog(balance, banks),
+                              icon: const Icon(Icons.account_balance_rounded,
+                                  size: 17),
+                              label: const Text('Yêu cầu rút tiền'),
+                            ),
                             OutlinedButton.icon(
                               onPressed: _showAddBankDialog,
-                              icon: const Icon(Icons.add_card_rounded, size: 17),
+                              icon:
+                                  const Icon(Icons.add_card_rounded, size: 17),
                               label: const Text('Thêm NH'),
                             ),
                           ],
                         ),
                         const SizedBox(height: 14),
-                        const Text(
+                        Text(
                           'Tài khoản ngân hàng',
                           style: TextStyle(
                             color: AppColors.textPrimary,
@@ -687,8 +714,8 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
                         ),
                         const SizedBox(height: 6),
                         if (banks.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 6),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
                             child: Text(
                               'Chưa liên kết ngân hàng. Bấm "Thêm NH" để nhận tiền rút.',
                               style: TextStyle(
@@ -719,7 +746,7 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
                                         children: [
                                           Text(
                                             '${b['bankName']} · ${b['accountNumber']}',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               color: AppColors.textPrimary,
                                               fontSize: 13,
                                               fontWeight: FontWeight.w700,
@@ -727,7 +754,7 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
                                           ),
                                           Text(
                                             b['accountHolder']?.toString() ?? '',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               color: AppColors.textSecondary,
                                               fontSize: 11.5,
                                             ),
@@ -773,7 +800,7 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const SizedBox(height: 12),
-                        const Text(
+                        Text(
                           'Yêu cầu rút tiền',
                           style: TextStyle(
                             color: AppColors.textPrimary,
@@ -808,7 +835,7 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
                                     Expanded(
                                       child: Text(
                                         '${w['bankName']} · ${w['accountNumber']}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           color: AppColors.textPrimary,
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w700,
@@ -840,7 +867,7 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
                                           note,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             color: AppColors.textSecondary,
                                             fontSize: 11.5,
                                           ),
@@ -859,7 +886,7 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
                 ),
 
                 const SizedBox(height: 14),
-                const Text(
+                Text(
                   'Lịch sử giao dịch',
                   style: TextStyle(
                     color: AppColors.textPrimary,
@@ -869,8 +896,8 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
                 ),
                 const SizedBox(height: 8),
                 if (transactions.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
                       'Chưa có giao dịch nào.',
                       style: TextStyle(
@@ -911,7 +938,7 @@ class _DriverWalletPanelState extends State<_DriverWalletPanel> {
                           Expanded(
                             child: Text(
                               desc.isEmpty ? 'Giao dịch ví' : desc,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppColors.textPrimary,
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
@@ -961,10 +988,10 @@ class _ProfileInfoRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                 Text(label,
-                    style: const TextStyle(color: _profileLabel, fontSize: 12)),
+                    style: TextStyle(color: _profileLabel, fontSize: 12)),
                 const SizedBox(height: 4),
                 Text(value.trim().isEmpty ? 'Chưa cập nhật' : value,
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: AppColors.textPrimary,
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -1049,7 +1076,7 @@ class _AddressBookPanelState extends State<_AddressBookPanel> {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 10,
           children: [
-            const Text('Địa chỉ thường dùng',
+            Text('Địa chỉ thường dùng',
                 style: TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 16,
@@ -1072,12 +1099,12 @@ class _AddressBookPanelState extends State<_AddressBookPanel> {
                     color: AppColors.accent);
               }
               if (snapshot.hasError) {
-                return const Text('Không tải được danh sách địa chỉ.',
+                return Text('Không tải được danh sách địa chỉ.',
                     style: TextStyle(color: _profileLabel));
               }
               final values = snapshot.data ?? [];
               if (values.isEmpty) {
-                return const Text('Chưa có địa chỉ đã lưu.',
+                return Text('Chưa có địa chỉ đã lưu.',
                     style: TextStyle(color: _profileLabel));
               }
               return Column(

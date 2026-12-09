@@ -5,6 +5,7 @@ const { deliveryDiscount } = require('./services/delivery-discount');
 const { packageFees } = require('./services/package-fees');
 const { sharedRates, missingRateMessage } = require('./services/shared-rates');
 const { getPricingSettings } = require('./services/system-settings');
+const { geocodeAddress } = require('./services/geocode');
 const { requireAuth } = require('./middleware/require-auth');
 const { requireAdmin, authorize } = require('./middleware/authorize');
 const router = express.Router();
@@ -73,22 +74,28 @@ router.get('/', authorize('customer'), async (req, res, next) => {
 });
 
 router.post('/quotes',authorize('customer'),async(req,res,next)=>{
-  const {serviceId,serviceType,pickupAddressId,deliveryAddressId,pickup,delivery,city:requestedCity,package:pkg,discountCode}=req.body||{};
+  const {
+    serviceId, serviceType, pickupAddressId, deliveryAddressId,
+    pickup, delivery, pickupAddress: pickupAddressText, deliveryAddress: deliveryAddressText,
+    businessId, city: requestedCity, package: pkg, discountCode,
+  } = req.body || {};
   const description=typeof pkg?.description==='string'?pkg.description.trim():'';
   const weight=Number(pkg?.weightKg);
   const length=pkg?.lengthCm==null?null:Number(pkg.lengthCm);
   const width=pkg?.widthCm==null?null:Number(pkg.widthCm);
   const height=pkg?.heightCm==null?null:Number(pkg.heightCm);
+  const cleanPickupText = typeof pickupAddressText === 'string' ? pickupAddressText.trim() : '';
+  const cleanDeliveryText = typeof deliveryAddressText === 'string' ? deliveryAddressText.trim() : '';
   
   // Validate input
   if(serviceId == null ? !serviceTypes.has(serviceType) :
       !Number.isSafeInteger(Number(serviceId))||Number(serviceId)<1){
     return res.status(400).json({message:'Service ID không hợp lệ'});
   }
-  if(!pickupAddressId&&!validCoordinate(pickup?.latitude,pickup?.longitude)){
+  if(!pickupAddressId && !businessId && !cleanPickupText && !validCoordinate(pickup?.latitude,pickup?.longitude)){
     return res.status(400).json({message:'Cần chọn hoặc nhập địa chỉ lấy hàng hợp lệ'});
   }
-  if(!deliveryAddressId&&!validCoordinate(delivery?.latitude,delivery?.longitude)){
+  if(!deliveryAddressId && !cleanDeliveryText && !validCoordinate(delivery?.latitude,delivery?.longitude)){
     return res.status(400).json({message:'Cần chọn hoặc nhập địa chỉ giao hàng hợp lệ'});
   }
   if(description.length<2||description.length>500||!positive(weight)||weight>2000){
@@ -101,23 +108,42 @@ router.post('/quotes',authorize('customer'),async(req,res,next)=>{
     // Saved addresses are optional: the create-order screen also supports
     // manually entered addresses and sends their coordinates directly.
     let pickupAddr;
+    let shopAddressFallback = cleanPickupText;
     if(pickupAddressId){
       [[pickupAddr]]=await db.execute(
         'SELECT id, city, latitude, longitude FROM addresses WHERE id=? AND user_id=? LIMIT 1',
         [pickupAddressId, req.auth.sub]
       );
       if(!pickupAddr)return res.status(400).json({message:'Địa chỉ lấy hàng không tồn tại'});
-      // A manual edit can still arrive with the previously selected saved ID
-      // from older web builds. Prefer the displayed form data when that saved
-      // record has no coordinates or belongs to a different city.
       if(validCoordinate(pickup?.latitude,pickup?.longitude)&&(
         !validCoordinate(pickupAddr.latitude,pickupAddr.longitude)||
         (requestedCity&&String(pickupAddr.city).trim().toLocaleLowerCase('vi')!==String(requestedCity).trim().toLocaleLowerCase('vi'))
       )){
         pickupAddr={id:null,city:String(requestedCity||'').trim(),latitude:Number(pickup.latitude),longitude:Number(pickup.longitude)};
       }
-    }else{
+    }else if(validCoordinate(pickup?.latitude,pickup?.longitude)){
       pickupAddr={id:null,city:String(requestedCity||'').trim(),latitude:Number(pickup.latitude),longitude:Number(pickup.longitude)};
+    }else if(businessId && Number.isSafeInteger(Number(businessId)) && Number(businessId) > 0){
+      const [[bizAddr]] = await db.execute(
+        `SELECT a.city, a.latitude, a.longitude,
+                CONCAT_WS(', ', NULLIF(a.address_line, ''), NULLIF(a.ward, ''), NULLIF(a.city, '')) AS fullAddress
+         FROM businesses b
+         LEFT JOIN addresses a ON a.user_id = b.owner_user_id
+         WHERE b.id = ? AND b.status <> 'disabled'
+         ORDER BY a.is_default DESC, a.id DESC LIMIT 1`,
+        [Number(businessId)]
+      );
+      if (bizAddr?.fullAddress && !shopAddressFallback) {
+        shopAddressFallback = bizAddr.fullAddress;
+      }
+      pickupAddr = {
+        id: null,
+        city: String(requestedCity || bizAddr?.city || '').trim(),
+        latitude: bizAddr?.latitude != null ? Number(bizAddr.latitude) : null,
+        longitude: bizAddr?.longitude != null ? Number(bizAddr.longitude) : null,
+      };
+    }else{
+      pickupAddr={id:null,city:String(requestedCity||'').trim(),latitude:null,longitude:null};
     }
 
     let deliveryAddr;
@@ -133,15 +159,37 @@ router.post('/quotes',authorize('customer'),async(req,res,next)=>{
       )){
         deliveryAddr={id:null,city:String(requestedCity||'').trim(),latitude:Number(delivery.latitude),longitude:Number(delivery.longitude)};
       }
-    }else{
+    }else if(validCoordinate(delivery?.latitude,delivery?.longitude)){
       deliveryAddr={id:null,city:String(requestedCity||pickupAddr.city||'').trim(),latitude:Number(delivery.latitude),longitude:Number(delivery.longitude)};
+    }else{
+      deliveryAddr={id:null,city:String(requestedCity||pickupAddr.city||'').trim(),latitude:null,longitude:null};
+    }
+
+    const [geoPickup, geoDelivery] = await Promise.all([
+      !validCoordinate(pickupAddr.latitude, pickupAddr.longitude) && shopAddressFallback
+        ? geocodeAddress(shopAddressFallback)
+        : Promise.resolve(null),
+      !validCoordinate(deliveryAddr.latitude, deliveryAddr.longitude) && cleanDeliveryText
+        ? geocodeAddress(cleanDeliveryText)
+        : Promise.resolve(null),
+    ]);
+    if (geoPickup) {
+      pickupAddr.latitude = geoPickup.latitude;
+      pickupAddr.longitude = geoPickup.longitude;
+    }
+    if (geoDelivery) {
+      deliveryAddr.latitude = geoDelivery.latitude;
+      deliveryAddr.longitude = geoDelivery.longitude;
     }
 
     if (!validCoordinate(pickupAddr.latitude, pickupAddr.longitude) ||
         !validCoordinate(deliveryAddr.latitude, deliveryAddr.longitude)) {
-      return res.status(400).json({ message: 'Điểm lấy hoặc điểm giao chưa có tọa độ hợp lệ.' });
+      return res.status(400).json({ message: 'Chưa xác định được tọa độ quán hoặc địa chỉ giao. Bạn hãy bấm Tìm hoặc Dùng GPS cho địa chỉ giao.' });
     }
     const distanceKm=Number(haversineKm(Number(pickupAddr.latitude),Number(pickupAddr.longitude),Number(deliveryAddr.latitude),Number(deliveryAddr.longitude)).toFixed(3));
+    if (businessId && distanceKm > 30) {
+      return res.status(422).json({ message: `Khoảng cách từ quán đến bạn là ${distanceKm.toFixed(1)} km, vượt giới hạn giao đồ ăn 30 km.` });
+    }
     let service;
     if (serviceId != null) {
       [[service]] = await db.execute('SELECT * FROM service_pricing WHERE id=? LIMIT 1', [serviceId]);

@@ -92,7 +92,7 @@ Future<bool> _showCancelOrderFlow(
                     fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
             ...reasons.map((item) => ListTile(
-                  leading: const Icon(Icons.radio_button_unchecked_rounded,
+                  leading: Icon(Icons.radio_button_unchecked_rounded,
                       color: AppColors.textSecondary),
                   title: Text(item,
                       style: GoogleFonts.inter(
@@ -348,7 +348,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: AppGradients.background),
+        decoration: BoxDecoration(gradient: AppGradients.background),
         child: SafeArea(
           child: Column(
             children: [
@@ -363,7 +363,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         width: 40,
                         height: 40,
                         decoration: AppDeco.card(radius: 12),
-                        child: const Icon(Icons.arrow_back_ios_new_rounded,
+                        child: Icon(Icons.arrow_back_ios_new_rounded,
                             color: AppColors.textSecondary, size: 17),
                       ),
                     ),
@@ -863,7 +863,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: AppGradients.background),
+        decoration: BoxDecoration(gradient: AppGradients.background),
         child: SafeArea(
           child: Column(
             children: [
@@ -879,7 +879,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         width: 40,
                         height: 40,
                         decoration: AppDeco.card(radius: 12),
-                        child: const Icon(Icons.arrow_back_ios_new_rounded,
+                        child: Icon(Icons.arrow_back_ios_new_rounded,
                             color: AppColors.textSecondary, size: 17),
                       ),
                     ),
@@ -1095,6 +1095,28 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                           InfoRow('Tổng cước',
                                               formatVnd(current.totalPrice),
                                               valueColor: AppColors.accent),
+                                          if (!current.isRide &&
+                                              current.codAmount > 0)
+                                            InfoRow(
+                                              'Tiền thu hộ (COD)',
+                                              formatVnd(current.codAmount),
+                                              valueColor: AppColors.gold,
+                                            ),
+                                          InfoRow(
+                                            'Thanh toán',
+                                            current.paymentMethod == 'wallet'
+                                                ? (current.paymentStatus ==
+                                                        'refunded'
+                                                    ? 'Ví ShipMatch (Đã hoàn tiền)'
+                                                    : 'Ví ShipMatch (Đã thanh toán)')
+                                                : (current.isRide
+                                                    ? 'Tiền mặt'
+                                                    : 'Thanh toán khi nhận hàng'),
+                                            valueColor: current.paymentMethod ==
+                                                    'wallet'
+                                                ? AppColors.success
+                                                : AppColors.textPrimary,
+                                          ),
                                           if (_customerCancellableStatuses
                                               .contains(
                                                   current.currentStatus)) ...[
@@ -1456,6 +1478,9 @@ class Order {
     this.pickupProofImage,
     this.deliveryProofImage,
     this.packageDescription,
+    this.paymentMethod = 'cod',
+    this.paymentStatus = 'unpaid',
+    this.codAmount = 0,
   });
 
   final int id;
@@ -1482,6 +1507,9 @@ class Order {
   final String? pickupProofImage;
   final String? deliveryProofImage;
   final String? packageDescription;
+  final String paymentMethod;
+  final String paymentStatus;
+  final double codAmount;
 
   bool get isRide {
     final desc = (packageDescription ?? '').trim().toLowerCase();
@@ -1551,6 +1579,9 @@ class Order {
         pickupProofImage: (json['pickup_proof_image'] ?? json['pickupProofImage']) as String?,
         deliveryProofImage: (json['delivery_proof_image'] ?? json['deliveryProofImage']) as String?,
         packageDescription: (json['package_description'] ?? json['packageDescription']) as String?,
+        paymentMethod: (json['payment_method'] ?? json['paymentMethod'] ?? 'cod').toString(),
+        paymentStatus: (json['payment_status'] ?? json['paymentStatus'] ?? 'unpaid').toString(),
+        codAmount: double.tryParse((json['cod_amount'] ?? json['codAmount'] ?? 0).toString()) ?? 0,
       );
 }
 

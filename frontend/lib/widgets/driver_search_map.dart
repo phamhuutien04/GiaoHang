@@ -74,7 +74,7 @@ class _DriverSearchMapDialogState extends State<DriverSearchMapDialog>
                       fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
               ...reasons.map((item) => ListTile(
-                    leading: const Icon(Icons.radio_button_unchecked_rounded,
+                    leading: Icon(Icons.radio_button_unchecked_rounded,
                         color: AppColors.textSecondary),
                     title: Text(item,
                         style: GoogleFonts.inter(

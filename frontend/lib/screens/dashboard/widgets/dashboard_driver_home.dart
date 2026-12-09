@@ -85,6 +85,12 @@ class _DriverHomeState extends State<_DriverHome> {
     }
   }
 
+  double _grossFee(Map<String, dynamic> item) {
+    final gross = double.tryParse((item['deliveryFee'] ?? '').toString());
+    if (gross != null && gross > 0) return gross;
+    return double.tryParse((item['driverEarning'] ?? 0).toString()) ?? 0;
+  }
+
   double _netEarning(Map<String, dynamic> item) {
     final direct = double.tryParse((item['driverEarning'] ?? '').toString());
     if (direct != null) return direct;
@@ -343,6 +349,24 @@ class _DriverHomeState extends State<_DriverHome> {
                           offer['matching'] as Map<String, dynamic>? ?? {};
                       final offerId = (offer['id'] as num).toInt();
                       final isRide = _isRideTrip(offer);
+                      final isFood = !isRide &&
+                          (offer['isFood'] == true ||
+                              offer['businessId'] != null ||
+                              (offer['packageDescription'] ?? '')
+                                  .toString()
+                                  .trim()
+                                  .toLowerCase()
+                                  .startsWith('[đặt đồ ăn'));
+                      final codAmt = (offer['codAmount'] as num?)?.toDouble() ?? 0;
+                      final shopPayout =
+                          (offer['shopPayoutAmount'] as num?)?.toDouble() ?? 0;
+                      final customerCollect =
+                          (offer['customerCollectAmount'] as num?)?.toDouble() ??
+                              codAmt;
+                      final payMethod =
+                          (offer['paymentMethod'] ?? 'cod').toString().toLowerCase();
+                      String fmtMoney(double v) =>
+                          '${v.round().toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ';
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(14),
@@ -358,7 +382,11 @@ class _DriverHomeState extends State<_DriverHome> {
                                   children: [
                                     Text(
                                       offer['orderCode']?.toString() ??
-                                          (isRide ? 'Chuyến xe' : 'Đơn giao'),
+                                          (isRide
+                                              ? 'Chuyến xe'
+                                              : (isFood
+                                                  ? 'Đơn đồ ăn'
+                                                  : 'Đơn giao')),
                                       style: GoogleFonts.inter(
                                         color: AppColors.textPrimary,
                                         fontWeight: FontWeight.w800,
@@ -369,12 +397,18 @@ class _DriverHomeState extends State<_DriverHome> {
                                         label: 'Chở khách · Xe máy',
                                         color: AppColors.success,
                                         small: true,
+                                      )
+                                    else if (isFood)
+                                      const StatusBadge(
+                                        label: 'Đồ ăn',
+                                        color: AppColors.gold,
+                                        small: true,
                                       ),
                                   ],
                                 ),
                               ),
                               Text(
-                                '${_netEarning(offer).toStringAsFixed(0)} đ',
+                                '${_grossFee(offer).toStringAsFixed(0)} đ',
                                 style: GoogleFonts.inter(
                                   color: AppColors.accent,
                                   fontWeight: FontWeight.w900,
@@ -383,7 +417,7 @@ class _DriverHomeState extends State<_DriverHome> {
                             ]),
                             const SizedBox(height: 6),
                             Text(
-                              '${isRide ? 'Đón' : 'Lấy'}: ${offer['pickupAddress'] ?? 'Chưa cập nhật'}',
+                              '${isRide ? 'Đón' : (isFood ? 'Quán' : 'Lấy')}: ${offer['pickupAddress'] ?? 'Chưa cập nhật'}',
                               style: GoogleFonts.inter(
                                   color: AppColors.textSecondary, fontSize: 12),
                             ),
@@ -393,6 +427,63 @@ class _DriverHomeState extends State<_DriverHome> {
                               style: GoogleFonts.inter(
                                   color: AppColors.textPrimary, fontSize: 12),
                             ),
+                            if (isFood &&
+                                (offer['packageDescription'] ?? '')
+                                    .toString()
+                                    .trim()
+                                    .isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                offer['packageDescription'].toString().trim(),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  color: AppColors.gold,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                            if (isFood && shopPayout > 0) ...[
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 2,
+                                children: [
+                                  Text(
+                                    'Trả quán: ${fmtMoney(shopPayout)}',
+                                    style: GoogleFonts.inter(
+                                      color: AppColors.accent,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    payMethod == 'wallet' || customerCollect <= 0
+                                        ? 'Khách đã trả Ví (0 đ)'
+                                        : 'Thu khách: ${fmtMoney(customerCollect)}',
+                                    style: GoogleFonts.inter(
+                                      color: payMethod == 'wallet' ||
+                                              customerCollect <= 0
+                                          ? AppColors.success
+                                          : AppColors.warning,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ] else if (!isFood && codAmt > 0) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                'Thu hộ COD: ${fmtMoney(codAmt)}',
+                                style: GoogleFonts.inter(
+                                  color: AppColors.warning,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 8),
                             Row(children: [
                               Expanded(
@@ -479,14 +570,14 @@ class _DriverHomeState extends State<_DriverHome> {
                               const SizedBox(height: 6),
                               Text(
                                 '${isRide ? 'Đón' : 'Lấy'}: ${trip['pickupAddress'] ?? 'Chưa cập nhật'}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                     color: AppColors.textSecondary,
                                     fontSize: 12),
                               ),
                               const SizedBox(height: 3),
                               Text(
                                 '${isRide ? 'Đến' : 'Giao'}: ${trip['deliveryAddress'] ?? 'Chưa cập nhật'}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                     color: AppColors.textPrimary, fontSize: 12),
                               ),
                               const SizedBox(height: 10),
@@ -762,13 +853,13 @@ class _DriverHomeState extends State<_DriverHome> {
                             const SizedBox(height: 8),
                             Text(
                               '${isRide ? 'Đón' : 'Lấy'}: ${o['pickupAddress'] ?? 'Chưa cập nhật'}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   color: AppColors.textSecondary, fontSize: 12),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               '${isRide ? 'Đến' : 'Giao'}: ${o['deliveryAddress'] ?? 'Chưa cập nhật'}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   color: AppColors.textSecondary, fontSize: 12),
                             ),
                           ],

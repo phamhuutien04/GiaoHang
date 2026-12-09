@@ -261,12 +261,14 @@ class _TopBar extends StatelessWidget {
             ),
           ],
           const Spacer(),
+          const ThemeToggleButton(),
+          const SizedBox(width: 8),
           // Notification dot
           Container(
             width: 36,
             height: 36,
             decoration: AppDeco.iconBox(AppColors.surfaceElevated, radius: 10),
-            child: const Icon(Icons.notifications_none_rounded,
+            child: Icon(Icons.notifications_none_rounded,
                 color: AppColors.textSecondary, size: 18),
           ),
           const SizedBox(width: 10),
@@ -308,7 +310,7 @@ class _TopBar extends StatelessWidget {
                             style: GoogleFonts.inter(color: AppColors.error)),
                       ),
                     ],
-                    child: const Icon(Icons.expand_more_rounded,
+                    child: Icon(Icons.expand_more_rounded,
                         color: AppColors.textMuted),
                   ),
               ]),
@@ -435,9 +437,15 @@ class _ShipperTabRail extends StatelessWidget {
             ? Duration.zero
             : const Duration(milliseconds: 200),
         curve: Curves.easeInOutCubic,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.surfaceCard,
-          border: Border(right: BorderSide(color: Color(0xFF2B3D58))),
+          border: Border(
+            right: BorderSide(
+              color: AppThemeController.isDark
+                  ? const Color(0xFF2B3D58)
+                  : const Color(0xFFDCE5F2),
+            ),
+          ),
         ),
         clipBehavior: Clip.hardEdge,
         child: LayoutBuilder(builder: (context, size) {
@@ -473,7 +481,20 @@ class _ShipperTabRail extends StatelessWidget {
               ),
               const Divider(height: 1, color: Color(0xFF2B3D58)),
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                child: _item(
+                  icon: AppThemeController.isDark
+                      ? Icons.light_mode_rounded
+                      : Icons.dark_mode_rounded,
+                  label: AppThemeController.isDark
+                      ? 'Giao diện sáng'
+                      : 'Giao diện tối',
+                  showLabel: showLabels,
+                  onTap: AppThemeController.toggle,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
                 child: _item(
                   icon: Icons.logout_rounded,
                   label: 'Đăng xuất',
@@ -517,6 +538,10 @@ class _CompactShipperHeader extends StatelessWidget {
                 style:
                     const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(right: 6),
+              child: ThemeToggleButton(compact: true),
             ),
           ]),
         ),

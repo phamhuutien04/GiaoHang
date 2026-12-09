@@ -34,11 +34,17 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 app.use('/api/driver/orders/:orderId/status', express.json({ limit: '8mb' }));
+app.use('/api/driver/orders/:orderId/report-bomb', express.json({ limit: '8mb' }));
+app.use('/api/businesses/:businessId/products', express.json({ limit: '8mb' }));
 app.use(express.json({ limit: '16kb' }));
 app.use('/api/uploads/proofs', (_req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   next();
 }, express.static(path.join(__dirname, '..', 'uploads', 'proofs')));
+app.use('/api/uploads/products', (_req, res, next) => {
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+}, express.static(path.join(__dirname, '..', 'uploads', 'products')));
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/auth', googleAuthRoutes);

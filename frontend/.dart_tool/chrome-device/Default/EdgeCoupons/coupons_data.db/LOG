@@ -1,2 +1,6 @@
-2026/12/09-08:45:14.109 4f44 Creating DB C:\Users\Admin\AppData\Local\Temp\flutter_tools.e06f66d4\flutter_tools_chrome_device.56210438\Default\EdgeCoupons/coupons_data.db since it was missing.
-2026/12/09-08:45:14.116 4f44 Reusing MANIFEST C:\Users\Admin\AppData\Local\Temp\flutter_tools.e06f66d4\flutter_tools_chrome_device.56210438\Default\EdgeCoupons/coupons_data.db/MANIFEST-000001
+2026/12/09-21:19:08.508 6084 Reusing MANIFEST C:\Users\Admin\AppData\Local\Temp\flutter_tools.d8298ef\flutter_tools_chrome_device.8db9b500\Default\EdgeCoupons/coupons_data.db/MANIFEST-000001
+2026/12/09-21:19:08.509 6084 Recovering log #3
+2026/12/09-21:19:08.511 6084 Reusing old log C:\Users\Admin\AppData\Local\Temp\flutter_tools.d8298ef\flutter_tools_chrome_device.8db9b500\Default\EdgeCoupons/coupons_data.db/000003.log 
+2026/12/09-21:20:30.028 3070 Level-0 table #5: started
+2026/12/09-21:20:30.031 3070 Level-0 table #5: 683307 bytes OK
+2026/12/09-21:20:30.033 3070 Delete type=0 #3

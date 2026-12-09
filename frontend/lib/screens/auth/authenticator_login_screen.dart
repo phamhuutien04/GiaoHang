@@ -56,7 +56,7 @@ class _AuthenticatorLoginScreenState extends State<AuthenticatorLoginScreen> {
         child: Scaffold(
           appBar: AppBar(title: const Text('Xác thực hai bước')),
           body: DecoratedBox(
-            decoration: const BoxDecoration(gradient: AppGradients.background),
+            decoration: BoxDecoration(gradient: AppGradients.background),
             child: SafeArea(
               child: Center(
                 child: SingleChildScrollView(

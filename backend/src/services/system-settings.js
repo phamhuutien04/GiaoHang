@@ -3,6 +3,7 @@ const db = require('../db');
 const DEFAULTS = {
   commissionPercent: 20,
   rideCommissionPercent: 20,
+  shopCommissionPercent: 15,
   includedWeightKg: 2,
   feePerKg: 5000,
   volumeDivisor: 6000,
@@ -37,6 +38,7 @@ async function getPricingSettings({ bypassCache = false } = {}) {
        WHERE setting_key IN (
          'platform_fee_percentage',
          'ride_platform_fee_percentage',
+         'shop_platform_fee_percentage',
          'default_included_weight_kg',
          'default_fee_per_kg',
          'default_volume_divisor'
@@ -50,6 +52,7 @@ async function getPricingSettings({ bypassCache = false } = {}) {
     const settings = {
       commissionPercent: Math.min(80, parseNum(map.platform_fee_percentage, DEFAULTS.commissionPercent)),
       rideCommissionPercent: Math.min(80, parseNum(map.ride_platform_fee_percentage, DEFAULTS.rideCommissionPercent)),
+      shopCommissionPercent: Math.min(80, parseNum(map.shop_platform_fee_percentage, DEFAULTS.shopCommissionPercent)),
       includedWeightKg: parseNum(map.default_included_weight_kg, DEFAULTS.includedWeightKg),
       feePerKg: parseNum(map.default_fee_per_kg, DEFAULTS.feePerKg),
       volumeDivisor: parseNum(map.default_volume_divisor, DEFAULTS.volumeDivisor),
@@ -65,6 +68,7 @@ async function getPricingSettings({ bypassCache = false } = {}) {
 async function updatePricingSettings({
   commissionPercent,
   rideCommissionPercent,
+  shopCommissionPercent,
   includedWeightKg,
   feePerKg,
   volumeDivisor,
@@ -79,6 +83,9 @@ async function updatePricingSettings({
   ];
   if (rideCommissionPercent !== undefined) {
     entries.push(['ride_platform_fee_percentage', String(rideCommissionPercent), 'string', 'Phí sàn đặt xe (%)']);
+  }
+  if (shopCommissionPercent !== undefined) {
+    entries.push(['shop_platform_fee_percentage', String(shopCommissionPercent), 'string', 'Phí sàn cửa hàng mỗi món bán ra (%)']);
   }
   let c;
   let updatedServices = 0;
