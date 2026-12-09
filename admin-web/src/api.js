@@ -14,9 +14,16 @@ export async function api(path, { method = 'GET', body, token = getToken() } = {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401) clearToken();
-    throw new Error(data.message || `Yêu cầu thất bại (${response.status})`);
+    const error = new Error(data.message || `Yêu cầu thất bại (${response.status})`);
+    error.code = data.code;
+    throw error;
   }
   return data;
 }
 
-export function login(email, password) { return api('/auth/login', { method: 'POST', body: { email, password }, token: null }); }
+export function login(email, password) {
+  return api('/auth/login', { method: 'POST', body: { email, password }, token: null });
+}
+export function verifyLogin(challenge, otpCode) {
+  return api('/auth/login/2fa', { method: 'POST', body: { challenge, otpCode }, token: null });
+}

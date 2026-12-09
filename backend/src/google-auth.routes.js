@@ -4,6 +4,7 @@ const { OAuth2Client } = require('google-auth-library');
 const db = require('./db');
 const jwt = require('jsonwebtoken');
 const { randomUUID } = require('crypto');
+const { withAdminLock } = require('./services/admin-totp');
 
 // ══════════════════════════════════════════════════════════════════════════════
 // GOOGLE OAUTH CONFIG
@@ -21,7 +22,7 @@ const googleClient = new OAuth2Client(
 // ══════════════════════════════════════════════════════════════════════════════
 // HELPER: Issue JWT Token
 // ══════════════════════════════════════════════════════════════════════════════
-async function issueToken(user) {
+async function issueToken(user, connection = db) {
   const expiresIn = process.env.JWT_EXPIRES_IN || '7d';
   const tokenId = randomUUID();
   const token = jwt.sign(
@@ -30,7 +31,7 @@ async function issueToken(user) {
     { expiresIn, issuer: 'shipmatch-api', audience: 'shipmatch-app' }
   );
   const decoded = jwt.decode(token);
-  await db.execute(
+  await connection.execute(
     'INSERT INTO auth_sessions (token_id, user_id, expires_at) VALUES (?, ?, FROM_UNIXTIME(?))',
     [tokenId, user.id, decoded.exp]
   );
@@ -46,6 +47,14 @@ async function issueToken(user) {
     },
   };
 }
+function googleSession(user) {
+  if (user.role !== 'admin') return issueToken(user);
+  return withAdminLock(user.id, (connection, current, factor) =>
+    factor?.secret_encrypted
+      ? { status: 403, message: 'Tài khoản đã bật Authenticator. Hãy đăng nhập bằng email, mật khẩu và mã xác thực.' }
+      : issueToken(current, connection));
+}
+
 
 // ══════════════════════════════════════════════════════════════════════════════
 // POST /api/auth/google - Login with Google (Frontend sends ID token)
@@ -136,7 +145,8 @@ router.post('/google', async (req, res) => {
     const user = users[0];
 
     // Issue JWT token
-    const authResponse = await issueToken(user);
+    const authResponse = await googleSession(user);
+    if (authResponse.status) return res.status(authResponse.status).json({ message: authResponse.message });
 
     res.json(authResponse);
   } catch (err) {
@@ -238,7 +248,8 @@ router.get('/google/callback', async (req, res) => {
     );
 
     const user = users[0];
-    const authResponse = await issueToken(user);
+    const authResponse = await googleSession(user);
+    if (authResponse.status) return res.status(authResponse.status).send(authResponse.message);
 
     // Redirect to frontend with token
     res.redirect(

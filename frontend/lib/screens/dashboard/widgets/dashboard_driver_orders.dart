@@ -7,6 +7,14 @@ double? _tripCoordinate(Object? value, double limit) {
       : null;
 }
 
+bool _isRideTrip(Map<String, dynamic> trip) {
+  if (trip['isRide'] == true) return true;
+  final desc = (trip['packageDescription'] ?? '').toString().trim().toLowerCase();
+  return desc.startsWith('[đặt xe') ||
+      desc.contains('chuyến xe di chuyển') ||
+      desc.startsWith('đặt xe');
+}
+
 class _DriverOrdersView extends StatefulWidget {
   const _DriverOrdersView({
     required this.onOpenMap,
@@ -415,6 +423,10 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                 builder: (context, snapshot) {
                   final rawTrips = (snapshot.data ?? [])
                       .whereType<Map<String, dynamic>>()
+                      .where((t) =>
+                          (t['currentStatus'] ?? t['status'] ?? '')
+                              .toString() !=
+                          'driver_proposed')
                       .toList();
                   final trips = rawTrips.where((t) {
                     final st = (t['currentStatus'] ?? t['status'] ?? '')
@@ -439,22 +451,30 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                   return Column(
                       children: trips.map((raw) {
                     final trip = raw as Map<String, dynamic>;
+                    final isRide = _isRideTrip(trip);
                     final status = trip['currentStatus']?.toString() ??
                         trip['status']?.toString() ??
                         '';
                     final statusLabel = switch (status) {
-                      'driver_accepted' => 'Đang đến điểm lấy',
-                      'pickup_in_progress' => 'Đã đến điểm lấy',
-                      'picked_up' => 'Đã lấy hàng',
-                      'delivery_in_progress' => 'Đang giao hàng',
-                      'delivered' => 'Giao hàng thành công',
+                      'driver_accepted' =>
+                        isRide ? 'Đang đến điểm đón' : 'Đang đến điểm lấy',
+                      'pickup_in_progress' =>
+                        isRide ? 'Đã đến điểm đón' : 'Đã đến điểm lấy',
+                      'picked_up' => isRide ? 'Đã đón khách' : 'Đã lấy hàng',
+                      'delivery_in_progress' =>
+                        isRide ? 'Đang chở khách' : 'Đang giao hàng',
+                      'delivered' =>
+                        isRide ? 'Hoàn tất chuyến xe' : 'Giao hàng thành công',
                       _ => status,
                     };
                     final actionLabel = switch (status) {
-                      'driver_accepted' => 'Xác nhận đã đến điểm lấy',
-                      'pickup_in_progress' => 'Chụp minh chứng & Lấy hàng',
-                      'picked_up' => 'Bắt đầu đi giao',
-                      'delivery_in_progress' => 'Chụp minh chứng & Giao thành công',
+                      'driver_accepted' =>
+                        isRide ? 'Xác nhận đã đến điểm đón' : 'Xác nhận đã đến điểm lấy',
+                      'pickup_in_progress' =>
+                        isRide ? 'Xác nhận đã đón khách' : 'Chụp minh chứng & Lấy hàng',
+                      'picked_up' => isRide ? 'Bắt đầu chở khách' : 'Bắt đầu đi giao',
+                      'delivery_in_progress' =>
+                        isRide ? 'Hoàn tất chuyến xe' : 'Chụp minh chứng & Giao thành công',
                       _ => null,
                     };
                     final netFee = _netEarning(trip);
@@ -491,13 +511,13 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                                   fontWeight: FontWeight.w700)),
                           const SizedBox(height: 8),
                           Text(
-                            'Điểm lấy: ${trip['pickupAddress'] ?? 'Chưa cập nhật'}',
+                            '${isRide ? 'Điểm đón' : 'Điểm lấy'}: ${trip['pickupAddress'] ?? 'Chưa cập nhật'}',
                             style: const TextStyle(
                                 color: AppColors.textSecondary, fontSize: 12),
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Điểm giao: ${trip['deliveryAddress'] ?? 'Chưa cập nhật'}',
+                            '${isRide ? 'Điểm đến' : 'Điểm giao'}: ${trip['deliveryAddress'] ?? 'Chưa cập nhật'}',
                             style: const TextStyle(
                                 color: AppColors.textSecondary, fontSize: 12),
                           ),
@@ -539,8 +559,9 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                                 onPressed: () async {
                                   String? proofImageBase64;
                                   String? note;
-                                  if (status == 'pickup_in_progress' ||
-                                      status == 'delivery_in_progress') {
+                                  if (!isRide &&
+                                      (status == 'pickup_in_progress' ||
+                                          status == 'delivery_in_progress')) {
                                     final isPickup =
                                         status == 'pickup_in_progress';
                                     final photo = await showProofPhotoDialog(

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, clearToken, getToken, login, setToken } from './api';
+import { api, clearToken, getToken, login, setToken, verifyLogin } from './api';
 import { Dashboard, RecordDetail, ReportRecords, reportNav } from './Reports';
+import AuthenticatorSettings from './AuthenticatorSettings';
 
 const money = value => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(Number(value || 0));
 const date = value => value ? new Date(value).toLocaleDateString('vi-VN') : '—';
@@ -14,6 +15,7 @@ const nav = [
   { id: 'businesses', label: 'Doanh nghiệp', icon: 'bi-buildings-fill' },
   { id: 'services', label: 'Dịch vụ & giá', icon: 'bi-cash-coin' },
   ...reportNav.filter(item => !['orders', 'reviews'].includes(item.id)),
+  { id: 'security', label: 'Cài đặt bảo mật', icon: 'bi-shield-lock' },
   { id: 'rules', label: 'Hàng cấm & ưu đãi', icon: 'bi-shield-check' },
 ];
 const labels = { customer: 'Khách hàng', business: 'Doanh nghiệp', employee: 'Nhân viên', driver: 'Tài xế', admin: 'Quản trị viên', active: 'Hoạt động', disabled: 'Đã khóa', pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', standard: 'Tiêu chuẩn', express: 'Hỏa tốc', overnight: 'Qua đêm' };
@@ -91,10 +93,22 @@ function App() {
   useEffect(() => { if (token && user) loadPage(page); }, [token, user, page, loadPage]);
   useEffect(() => { if (!notice) return undefined; const timer = setTimeout(() => setNotice(''), 4000); return () => clearTimeout(timer); }, [notice]);
 
+  function completeLogin(response) {
+    if (response.user?.role !== 'admin') throw new Error('Tài khoản này không có quyền quản trị viên.');
+    setToken(response.token);
+    setAuthToken(response.token);
+    setUser(response.user);
+  }
+
   async function onLogin(email, password) {
     const response = await login(email, password);
-    if (response.user?.role !== 'admin') throw new Error('Tài khoản này không có quyền quản trị viên.');
-    setToken(response.token); setAuthToken(response.token); setUser(response.user);
+    if (response.requiresOtp && typeof response.challenge === 'string') return response.challenge;
+    completeLogin(response);
+    return null;
+  }
+
+  async function onVerify(challenge, otpCode) {
+    completeLogin(await verifyLogin(challenge, otpCode));
   }
 
   function refresh() {
@@ -110,7 +124,7 @@ function App() {
   }
 
   if (checkingSession) return <p className="report-empty" role="status">Đang kiểm tra phiên đăng nhập…</p>;
-  if (!token || !user) return <Login onLogin={onLogin} themeButton={themeButton} />;
+  if (!token || !user) return <Login onLogin={onLogin} onVerify={onVerify} themeButton={themeButton} />;
 
   const activePage = nav.find(item => item.id === page) || nav[0];
   return <div className="admin-shell">
@@ -125,6 +139,7 @@ function App() {
         {notice && <div className="alert alert-success alert-dismissible fade show"><i className="bi bi-check-circle-fill me-2" />{notice}<button className="btn-close" onClick={() => setNotice('')} /></div>}
         {error && <div className="alert alert-danger alert-dismissible fade show"><i className="bi bi-exclamation-triangle-fill me-2" />{error}<button className="btn-close" onClick={() => setError('')} /></div>}
         {loading && <div className="loading-bar"><span /></div>}
+        {page === 'security' && <AuthenticatorSettings />}
         {page === 'overview' && <Dashboard go={go} refreshKey={refreshKey} openOrder={row => setDetail({ kind: 'orders', row })} />}
         {reports && <ReportRecords key={page} kind={page} refreshKey={refreshKey}
           open={row => setDetail({ kind: page, row })}
@@ -149,10 +164,75 @@ function App() {
   </div>;
 }
 
-function Login({ onLogin, themeButton }) {
-  const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [show, setShow] = useState(false);
-  async function submit(e) { e.preventDefault(); setBusy(true); setError(''); try { await onLogin(email, password); } catch (err) { setError(err.message); } finally { setBusy(false); } }
-  return <div className="login-page"><div className="login-art"><div className="login-orbit orbit-one" /><div className="login-orbit orbit-two" /><div className="login-brand"><span className="brand-icon"><i className="bi bi-box-seam-fill" /></span> ShipMatch<span className="brand-ai">AI</span></div><div className="art-copy"><div className="eyebrow">SHIPMATCH OPERATIONS</div><h1>Điều phối thông minh.<br /><span>Vận hành liền mạch.</span></h1><p>Nền tảng quản trị tập trung cho hệ thống giao hàng ShipMatch AI.</p><div className="art-stat"><span><i className="bi bi-shield-lock-fill" /></span><div><strong>Bảo mật theo vai trò</strong><small>Quyền quản trị được xác minh từ backend</small></div></div></div><div className="art-footer">© 2026 ShipMatch AI <span>•</span> ADMINISTRATION</div></div><div className="login-panel"><div className="login-theme">{themeButton}</div><form className="login-form" onSubmit={submit}><div className="login-icon"><i className="bi bi-person-lock" /></div><div className="eyebrow">KHU VỰC DÀNH RIÊNG CHO ADMIN</div><h2>Chào mừng trở lại</h2><p>Đăng nhập bằng tài khoản quản trị viên hệ thống.</p>{error && <div className="alert alert-danger py-2">{error}</div>}<label className="form-label" htmlFor="admin-email">Email</label><div className="input-wrap"><i className="bi bi-envelope" /><input id="admin-email" type="email" autoComplete="username" placeholder="admin@shipmatch.vn" value={email} onChange={e => setEmail(e.target.value)} required /></div><label className="form-label mt-3" htmlFor="admin-password">Mật khẩu</label><div className="input-wrap"><i className="bi bi-lock" /><input id="admin-password" type={show ? 'text' : 'password'} autoComplete="current-password" placeholder="Nhập mật khẩu" value={password} onChange={e => setPassword(e.target.value)} required /><button type="button" className="reveal" onClick={() => setShow(!show)} aria-label="Hiện hoặc ẩn mật khẩu"><i className={`bi ${show ? 'bi-eye-slash' : 'bi-eye'}`} /></button></div><button className="btn btn-primary login-submit" disabled={busy}>{busy ? <><span className="spinner-border spinner-border-sm me-2" />Đang xác thực...</> : <>Đăng nhập hệ thống <i className="bi bi-arrow-right ms-2" /></>}</button><div className="login-security"><i className="bi bi-shield-check" /> Kết nối được xác thực qua API ShipMatch AI</div></form><div className="login-help">Quên thông tin đăng nhập? Liên hệ quản trị hệ thống.</div></div></div>;
+function Login({ onLogin, onVerify, themeButton }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [show, setShow] = useState(false);
+  const [challenge, setChallenge] = useState(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [expired, setExpired] = useState(false);
+
+  function backToLogin() {
+    setChallenge(null);
+    setOtpCode('');
+    setExpired(false);
+    setError('');
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (busy || expired) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (challenge) {
+        await onVerify(challenge, otpCode);
+      } else {
+        const nextChallenge = await onLogin(email, password);
+        if (nextChallenge) {
+          setPassword('');
+          setChallenge(nextChallenge);
+        }
+      }
+    } catch (error) {
+      if (error.code === 'MFA_EXPIRED') setExpired(true);
+      setError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="login-page"><div className="login-art"><div className="login-orbit orbit-one" /><div className="login-orbit orbit-two" /><div className="login-brand"><span className="brand-icon"><i className="bi bi-box-seam-fill" /></span> ShipMatch<span className="brand-ai">AI</span></div><div className="art-copy"><div className="eyebrow">SHIPMATCH OPERATIONS</div><h1>Điều phối thông minh.<br /><span>Vận hành liền mạch.</span></h1><p>Nền tảng quản trị tập trung cho hệ thống giao hàng ShipMatch AI.</p><div className="art-stat"><span><i className="bi bi-shield-lock-fill" /></span><div><strong>Bảo mật theo vai trò</strong><small>Quyền quản trị được xác minh từ backend</small></div></div></div><div className="art-footer">© 2026 ShipMatch AI <span>•</span> ADMINISTRATION</div></div><div className="login-panel"><div className="login-theme">{themeButton}</div>{challenge ? <form key="authenticator" className="login-form" onSubmit={submit}>
+      <div className="login-icon"><i className="bi bi-shield-lock" /></div>
+      <h2>Xác thực hai bước</h2>
+      <p>Mật khẩu đã được xác nhận. Mở Authenticator để lấy mã 6 số.</p>
+      {error && <div className="alert alert-danger py-2" role="alert">{error}</div>}
+      <label className="form-label" htmlFor="admin-otp">Mã Authenticator</label>
+      <input id="admin-otp" className="form-control" inputMode="numeric" autoComplete="one-time-code"
+        autoFocus maxLength={6} pattern="[0-9]{6}" required value={otpCode} disabled={busy || expired}
+        onChange={event => setOtpCode(event.target.value.replace(/\D/g, ''))} />
+      <button className="btn btn-primary login-submit" disabled={busy || expired}>
+        {busy ? 'Đang kiểm tra…' : 'Xác minh và đăng nhập'}
+      </button>
+      <button type="button" className="btn btn-link mt-2" disabled={busy} onClick={backToLogin}>Quay lại đăng nhập</button>
+    </form> : <form key="password" className="login-form" onSubmit={submit}>
+      <div className="login-icon"><i className="bi bi-person-lock" /></div>
+      <h2>Đăng nhập quản trị</h2>
+      <p>Nhập email và mật khẩu tài khoản quản trị viên.</p>
+      {error && <div className="alert alert-danger py-2" role="alert">{error}</div>}
+      <label className="form-label" htmlFor="admin-email">Email</label>
+      <div className="input-wrap"><i className="bi bi-envelope" /><input id="admin-email" type="email"
+        autoComplete="username" value={email} disabled={busy} onChange={event => setEmail(event.target.value)} required /></div>
+      <label className="form-label mt-3" htmlFor="admin-password">Mật khẩu</label>
+      <div className="input-wrap"><i className="bi bi-lock" /><input id="admin-password"
+        type={show ? 'text' : 'password'} autoComplete="current-password" value={password}
+        disabled={busy} onChange={event => setPassword(event.target.value)} required />
+        <button type="button" className="reveal" onClick={() => setShow(!show)}
+          aria-label="Hiện hoặc ẩn mật khẩu"><i className={`bi ${show ? 'bi-eye-slash' : 'bi-eye'}`} /></button>
+      </div>
+      <button className="btn btn-primary login-submit" disabled={busy}>{busy ? 'Đang kiểm tra…' : 'Đăng nhập'}</button>
+    </form>}<div className="login-help">Quên thông tin đăng nhập? Liên hệ quản trị hệ thống.</div></div></div>;
 }
 
 function Drivers({ inspect, data, search, setSearch, review }) { const rows = filter(readArray(data.applications, 'applications'), search, ['fullName', 'email', 'licenseNumber', 'vehiclePlate', 'status']); return <><Toolbar search={search} setSearch={setSearch} count={rows.length} noun="hồ sơ" /><div className="data-card"><Table rows={rows} columns={[['TÀI XẾ', r => <div className="identity"><div className="table-avatar teal">{(r.fullName || 'T').split(' ').slice(-1)[0][0]}</div><div><strong>{r.fullName}</strong><small>{r.email}</small></div></div>], ['GIẤY PHÉP', r => r.licenseNumber || '—'], ['PHƯƠNG TIỆN', r => <><strong>{r.vehiclePlate || '—'}</strong><small className="d-block text-muted">{display(r.vehicleType)} · {r.vehicleBrand || ''} {r.vehicleModel || ''}</small></>], ['NGÀY GỬI', r => date(r.createdAt)], ['TRẠNG THÁI', r => <Status value={r.status} />], ['THAO TÁC', r => r.status === 'pending' ? <div className="row-actions"><button className="btn btn-sm btn-success-soft" onClick={() => review(r, 'approved')}>Duyệt</button><button className="btn btn-sm btn-danger-soft" onClick={() => review(r, 'rejected')}>Từ chối</button></div> : <span className="text-muted">Đã xử lý</span>], ['CHI TIẾT', r => <button className="link-button" onClick={() => inspect(r)}>Chi tiết</button>]]} empty="Chưa có hồ sơ tài xế." /></div></>; }
@@ -161,18 +241,20 @@ function Withdrawals({ data, search, setSearch, review }) { const rows = filter(
 function Businesses({ inspect, data, search, setSearch, update }) { const rows = filter(readArray(data.businesses, 'businesses'), search, ['businessName', 'taxCode', 'ownerName', 'ownerEmail', 'status']); return <><Toolbar search={search} setSearch={setSearch} count={rows.length} noun="doanh nghiệp" /><div className="data-card"><Table rows={rows} columns={[['DOANH NGHIỆP', r => <div><strong>{r.businessName}</strong><small className="d-block">MST: {r.taxCode || '—'}</small></div>], ['ĐẠI DIỆN', r => <div><strong>{r.ownerName}</strong><small className="d-block">{r.ownerEmail}</small></div>], ['ĐIỆN THOẠI', r => r.phone || '—'], ['NGÀY TẠO', r => date(r.createdAt)], ['TRẠNG THÁI', r => <select aria-label="Trạng thái doanh nghiệp" className="form-select form-select-sm status-select" value={r.status} onChange={e => update(r, e.target.value)}>{['pending', 'active', 'disabled'].map(x => <option value={x} key={x}>{display(x)}</option>)}</select>], ['CHI TIẾT', r => <button className="link-button" onClick={() => inspect(r)}>Chi tiết</button>]]} empty="Chưa có doanh nghiệp." /></div></>; }
 function Services({ data, open, savePricing }) {
   const rows = readArray(data.catalog, 'services');
-  const s = data.pricingSettings?.settings || { commissionPercent: 20, includedWeightKg: 2, feePerKg: 5000, volumeDivisor: 6000 };
-  const [form, setForm] = useState({ commissionPercent: s.commissionPercent, includedWeightKg: s.includedWeightKg, feePerKg: s.feePerKg, volumeDivisor: s.volumeDivisor, applyToAllServices: true });
+  const s = data.pricingSettings?.settings || { commissionPercent: 20, rideCommissionPercent: 20, includedWeightKg: 2, feePerKg: 5000, volumeDivisor: 6000 };
+  const rideCommissionPercent = s.rideCommissionPercent ?? 20;
+  const [form, setForm] = useState({ commissionPercent: s.commissionPercent, rideCommissionPercent, includedWeightKg: s.includedWeightKg, feePerKg: s.feePerKg, volumeDivisor: s.volumeDivisor, applyToAllServices: true });
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    setForm(prev => ({ ...prev, commissionPercent: s.commissionPercent, includedWeightKg: s.includedWeightKg, feePerKg: s.feePerKg, volumeDivisor: s.volumeDivisor }));
-  }, [s.commissionPercent, s.includedWeightKg, s.feePerKg, s.volumeDivisor]);
+    setForm(prev => ({ ...prev, commissionPercent: s.commissionPercent, rideCommissionPercent, includedWeightKg: s.includedWeightKg, feePerKg: s.feePerKg, volumeDivisor: s.volumeDivisor }));
+  }, [s.commissionPercent, rideCommissionPercent, s.includedWeightKg, s.feePerKg, s.volumeDivisor]);
   async function handleSave(e) {
     e.preventDefault();
     setSaving(true);
     try {
       await savePricing({
         commissionPercent: Number(form.commissionPercent),
+        rideCommissionPercent: Number(form.rideCommissionPercent),
         includedWeightKg: Number(form.includedWeightKg),
         feePerKg: Number(form.feePerKg),
         volumeDivisor: Number(form.volumeDivisor),
@@ -190,7 +272,8 @@ function Services({ data, open, savePricing }) {
       </div>
       <form onSubmit={handleSave} className="p-3 pt-0">
         <div className="form-grid-two">
-          <Field label="Chiết khấu nền tảng (%)" type="number" min="0" step="any" value={form.commissionPercent} onChange={v => setForm(p => ({ ...p, commissionPercent: v }))} required />
+          <Field label="Chiết khấu giao hàng (%)" type="number" min="0" max="80" step="0.01" value={form.commissionPercent} onChange={v => setForm(p => ({ ...p, commissionPercent: v }))} required />
+          <Field label="Chiết khấu chở khách (%)" type="number" min="0" max="80" step="0.01" value={form.rideCommissionPercent} onChange={v => setForm(p => ({ ...p, rideCommissionPercent: v }))} required />
           <Field label="Khối lượng miễn phí mặc định (kg)" type="number" min="0" step="any" value={form.includedWeightKg} onChange={v => setForm(p => ({ ...p, includedWeightKg: v }))} required />
           <Field label="Phí vượt mỗi kg (₫)" type="number" min="0" step="any" value={form.feePerKg} onChange={v => setForm(p => ({ ...p, feePerKg: v }))} required />
           <Field label="Hệ số quy đổi thể tích (D×R×C / hệ số)" type="number" min="0" step="any" value={form.volumeDivisor} onChange={v => setForm(p => ({ ...p, volumeDivisor: v }))} required />
@@ -227,7 +310,7 @@ function Modal({ modal, close, submit }) {
   } finally { setBusy(false); } }
   return <div className="modal-backdrop-custom" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}><div className="modal-card"><div className="modal-head"><div><div className="eyebrow">SHIPMATCH ADMIN</div><h2>{title}</h2></div><button className="icon-btn" onClick={close}><i className="bi bi-x-lg" /></button></div><form onSubmit={save}><div className="modal-body">{modal.type === 'user-status' && <><p className="modal-note">Tài khoản hiện ở trạng thái <Status value={modal.row.status} />. Vui lòng nhập lý do để ghi lịch sử thay đổi.</p><Field label="Lý do cập nhật" value={reason} onChange={setReason} textarea required /></>}{modal.type.endsWith('review') && <><p className="modal-note">{modal.status === 'approved' ? 'Xác nhận hồ sơ đáp ứng điều kiện hoạt động?' : 'Nhập lý do từ chối để người đăng ký biết thông tin.'}</p>{modal.status === 'rejected' && <Field label="Lý do từ chối" value={reason} onChange={setReason} textarea required />}{modal.status === 'approved' && <Field label="Ghi chú (không bắt buộc)" value={reason} onChange={setReason} textarea />}</>}{modal.type === 'service' && <ServiceForm form={form} patch={patch} />}{modal.type === 'rule' && <RuleForm form={form} patch={patch} />}</div><div className="modal-footer"><button type="button" className="btn btn-light" onClick={close}>Hủy</button><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Đang lưu...' : 'Xác nhận'}</button></div></form></div></div>;
 }
-function Field({ label, value, onChange, type = 'text', required, textarea, min, step }) { return <label className="form-label admin-field">{label}{textarea ? <textarea className="form-control" rows="3" value={value || ''} onChange={e => onChange(e.target.value)} required={required} maxLength="500" /> : <input className="form-control" type={type} value={value ?? ''} onChange={e => onChange(type === 'number' ? e.target.value : e.target.value)} required={required} min={min} step={step} />}</label>; }
+function Field({ label, value, onChange, type = 'text', required, textarea, min, max, step }) { return <label className="form-label admin-field">{label}{textarea ? <textarea className="form-control" rows="3" value={value || ''} onChange={e => onChange(e.target.value)} required={required} maxLength="500" /> : <input className="form-control" type={type} value={value ?? ''} onChange={e => onChange(type === 'number' ? e.target.value : e.target.value)} required={required} min={min} max={max} step={step} />}</label>; }
 function ServiceForm({ form, patch }) {
   const fields = [['city', 'Tên bảng giá'], ['minWeightKg', 'Khối lượng tối thiểu (kg)'], ['maxWeightKg', 'Khối lượng tối đa (kg)'], ['baseFee', 'Giá cơ bản (₫)'], ['perKmFee', 'Phí mỗi km vượt mức (₫)'], ['includedDistanceKm', 'Km đã gồm trong giá'], ['includedWeightKg', 'Kg đã gồm trong giá'], ['feePerKg', 'Phí mỗi kg vượt mức (₫)'], ['serviceSurcharge', 'Phụ phí dịch vụ (₫)'], ['bulkySurcharge', 'Phụ phí cồng kềnh (₫)'], ['maxDimensionCm', 'Kích thước tối đa (cm, tùy chọn)'], ['volumeDivisor', 'Hệ số quy đổi thể tích (tùy chọn)'], ['maxDistanceKm', 'Khoảng cách tối đa (km)'], ['estimatedHours', 'Thời gian dự kiến (giờ)']];
   return <><div className="form-row"><label className="form-label admin-field">Loại dịch vụ<select className="form-select" value={form.serviceType} onChange={e => patch('serviceType', e.target.value)}>{['standard', 'express', 'overnight'].map(x => <option key={x} value={x}>{display(x)}</option>)}</select></label>{fields.slice(0, 1).map(([key, label]) => <Field key={key} label={label} value={form[key]} onChange={v => patch(key, v)} required />)}</div><div className="form-grid-two">{fields.slice(1).map(([key, label]) => <Field key={key} label={label} value={form[key]} type="number" min="0" step="any" onChange={v => patch(key, v)} required={!['maxDimensionCm', 'volumeDivisor'].includes(key)} />)}</div><div className="coverage-hint"><i className="bi bi-geo-alt-fill" /> Bảng giá Toàn quốc được ưu tiên cho mọi địa chỉ theo loại dịch vụ và khối lượng.</div><label className="switch-line"><input type="checkbox" checked={Boolean(form.isActive)} onChange={e => patch('isActive', e.target.checked)} /><span>Kích hoạt dịch vụ ngay sau khi lưu</span></label></>;
@@ -238,6 +321,6 @@ function serviceDefaults(row) { return { serviceType: row?.service_type || 'stan
 function servicePayload(f) { return { serviceType: f.serviceType, city: f.city.trim(), ...Object.fromEntries(['minWeightKg', 'maxWeightKg', 'baseFee', 'perKmFee', 'includedDistanceKm', 'includedWeightKg', 'feePerKg', 'serviceSurcharge', 'bulkySurcharge', 'maxDistanceKm', 'estimatedHours'].map(k => [k, Number(f[k])])), maxDimensionCm: f.maxDimensionCm === '' ? null : Number(f.maxDimensionCm), volumeDivisor: f.volumeDivisor === '' ? null : Number(f.volumeDivisor), isActive: Boolean(f.isActive) }; }
 function filter(rows, query, fields) { const q = query.trim().toLocaleLowerCase('vi'); return q ? rows.filter(row => fields.some(field => String(row[field] ?? '').toLocaleLowerCase('vi').includes(q))) : rows; }
 function pendingCount(rows) { return (rows || []).filter(row => row.status === 'pending').length; }
-function pageDescription(page) { return ({ overview: 'Theo dõi đơn hàng, người dùng và dòng tiền giao hàng.', orders: 'Tra cứu đơn hàng, người gửi, người nhận và lịch sử giao hàng.', payments: 'Theo dõi thanh toán cho các đơn hàng.', wallets: 'Tra cứu số dư và trạng thái ví của từng tài khoản.', transactions: 'Xem lịch sử tăng giảm số dư ví.', vnpay: 'Tra cứu kết quả giao dịch qua cổng VNPay.', reviews: 'Xem điểm và nhận xét sau khi giao hàng.', users: 'Tra cứu tài khoản và xử lý trạng thái truy cập.', drivers: 'Xem xét hồ sơ đăng ký hoạt động giao hàng.', vehicles: 'Xác minh phương tiện trước khi nhận đơn.', withdrawals: 'Kiểm tra và duyệt yêu cầu rút tiền về ngân hàng của tài xế.', businesses: 'Theo dõi thông tin và quyền hoạt động doanh nghiệp.', services: 'Thiết lập công khai dịch vụ và công thức tính cước.', rules: 'Quản lý hàng hóa hạn chế và chương trình ưu đãi.' })[page]; }
+function pageDescription(page) { return ({ security: 'Quản lý xác thực hai bước cho tài khoản quản trị.', overview: 'Theo dõi đơn hàng, người dùng và dòng tiền giao hàng.', orders: 'Tra cứu đơn hàng, người gửi, người nhận và lịch sử giao hàng.', payments: 'Theo dõi thanh toán cho các đơn hàng.', wallets: 'Tra cứu số dư và trạng thái ví của từng tài khoản.', transactions: 'Xem lịch sử tăng giảm số dư ví.', vnpay: 'Tra cứu kết quả giao dịch qua cổng VNPay.', reviews: 'Xem điểm và nhận xét sau khi giao hàng.', users: 'Tra cứu tài khoản và xử lý trạng thái truy cập.', drivers: 'Xem xét hồ sơ đăng ký hoạt động giao hàng.', vehicles: 'Xác minh phương tiện trước khi nhận đơn.', withdrawals: 'Kiểm tra và duyệt yêu cầu rút tiền về ngân hàng của tài xế.', businesses: 'Theo dõi thông tin và quyền hoạt động doanh nghiệp.', services: 'Thiết lập công khai dịch vụ và công thức tính cước.', rules: 'Quản lý hàng hóa hạn chế và chương trình ưu đãi.' })[page]; }
 
 export default App;

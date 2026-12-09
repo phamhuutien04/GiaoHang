@@ -92,12 +92,13 @@ class _DriverHomeState extends State<_DriverHome> {
     return (gross * 0.8).roundToDouble();
   }
 
-  String _tripStatusLabel(String status) => switch (status) {
-        'driver_accepted' => 'Đang đến điểm lấy',
-        'pickup_in_progress' => 'Đã đến điểm lấy',
-        'picked_up' => 'Đã lấy hàng',
-        'delivery_in_progress' => 'Đang giao hàng',
-        'delivered' => 'Giao hàng thành công',
+  String _tripStatusLabel(String status, {bool isRide = false}) => switch (status) {
+        'driver_proposed' => 'Chờ nhận chuyến',
+        'driver_accepted' => isRide ? 'Đang đến điểm đón' : 'Đang đến điểm lấy',
+        'pickup_in_progress' => isRide ? 'Đã đến điểm đón' : 'Đã đến điểm lấy',
+        'picked_up' => isRide ? 'Đã đón khách' : 'Đã lấy hàng',
+        'delivery_in_progress' => isRide ? 'Đang chở khách' : 'Đang giao hàng',
+        'delivered' => isRide ? 'Hoàn tất chuyến xe' : 'Giao hàng thành công',
         'cancelled' => 'Đã hủy',
         _ => status,
       };
@@ -341,6 +342,7 @@ class _DriverHomeState extends State<_DriverHome> {
                       final matching =
                           offer['matching'] as Map<String, dynamic>? ?? {};
                       final offerId = (offer['id'] as num).toInt();
+                      final isRide = _isRideTrip(offer);
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(14),
@@ -350,12 +352,25 @@ class _DriverHomeState extends State<_DriverHome> {
                           children: [
                             Row(children: [
                               Expanded(
-                                child: Text(
-                                  offer['orderCode']?.toString() ?? 'Đơn giao',
-                                  style: GoogleFonts.inter(
-                                    color: AppColors.textPrimary,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                                child: Wrap(
+                                  spacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      offer['orderCode']?.toString() ??
+                                          (isRide ? 'Chuyến xe' : 'Đơn giao'),
+                                      style: GoogleFonts.inter(
+                                        color: AppColors.textPrimary,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    if (isRide)
+                                      const StatusBadge(
+                                        label: 'Chở khách · Xe máy',
+                                        color: AppColors.success,
+                                        small: true,
+                                      ),
+                                  ],
                                 ),
                               ),
                               Text(
@@ -368,13 +383,13 @@ class _DriverHomeState extends State<_DriverHome> {
                             ]),
                             const SizedBox(height: 6),
                             Text(
-                              'Lấy: ${offer['pickupAddress'] ?? 'Chưa cập nhật'}',
+                              '${isRide ? 'Đón' : 'Lấy'}: ${offer['pickupAddress'] ?? 'Chưa cập nhật'}',
                               style: GoogleFonts.inter(
                                   color: AppColors.textSecondary, fontSize: 12),
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              'Giao: ${offer['deliveryAddress'] ?? 'Chưa cập nhật'}',
+                              '${isRide ? 'Đến' : 'Giao'}: ${offer['deliveryAddress'] ?? 'Chưa cập nhật'}',
                               style: GoogleFonts.inter(
                                   color: AppColors.textPrimary, fontSize: 12),
                             ),
@@ -382,7 +397,7 @@ class _DriverHomeState extends State<_DriverHome> {
                             Row(children: [
                               Expanded(
                                 child: Text(
-                                  '${matching['distanceKm'] ?? '?'} km · ${matching['etaMinutes'] ?? '?'} phút đến điểm lấy',
+                                  '${matching['distanceKm'] ?? '?'} km · ${matching['etaMinutes'] ?? '?'} phút đến ${isRide ? 'điểm đón' : 'điểm lấy'}',
                                   style: GoogleFonts.inter(
                                     color: AppColors.success,
                                     fontSize: 12,
@@ -397,7 +412,7 @@ class _DriverHomeState extends State<_DriverHome> {
                               const SizedBox(width: 8),
                               FilledButton(
                                 onPressed: () => _acceptOffer(offerId),
-                                child: const Text('Nhận đơn'),
+                                child: Text(isRide ? 'Nhận chuyến' : 'Nhận đơn'),
                               ),
                             ]),
                           ],
@@ -436,6 +451,7 @@ class _DriverHomeState extends State<_DriverHome> {
                       ...activeTrips.map((trip) {
                         final id = (trip['id'] as num).toInt();
                         final status = trip['currentStatus']?.toString() ?? '';
+                        final isRide = _isRideTrip(trip);
                         return Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           padding: const EdgeInsets.all(14),
@@ -446,7 +462,8 @@ class _DriverHomeState extends State<_DriverHome> {
                               Row(children: [
                                 Expanded(
                                   child: Text(
-                                    trip['orderCode']?.toString() ?? 'Đơn giao',
+                                    trip['orderCode']?.toString() ??
+                                        (isRide ? 'Chuyến xe' : 'Đơn giao'),
                                     style: GoogleFonts.inter(
                                       color: AppColors.textPrimary,
                                       fontWeight: FontWeight.w800,
@@ -454,21 +471,21 @@ class _DriverHomeState extends State<_DriverHome> {
                                   ),
                                 ),
                                 StatusBadge(
-                                  label: _tripStatusLabel(status),
+                                  label: _tripStatusLabel(status, isRide: isRide),
                                   color: AppColors.accent,
                                   small: true,
                                 ),
                               ]),
                               const SizedBox(height: 6),
                               Text(
-                                'Lấy: ${trip['pickupAddress'] ?? 'Chưa cập nhật'}',
+                                '${isRide ? 'Đón' : 'Lấy'}: ${trip['pickupAddress'] ?? 'Chưa cập nhật'}',
                                 style: const TextStyle(
                                     color: AppColors.textSecondary,
                                     fontSize: 12),
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                'Giao: ${trip['deliveryAddress'] ?? 'Chưa cập nhật'}',
+                                '${isRide ? 'Đến' : 'Giao'}: ${trip['deliveryAddress'] ?? 'Chưa cập nhật'}',
                                 style: const TextStyle(
                                     color: AppColors.textPrimary, fontSize: 12),
                               ),
@@ -659,18 +676,24 @@ class _DriverHomeState extends State<_DriverHome> {
                     return const _EmptyCard(
                         icon: Icons.history, text: 'Không tải được lịch sử.');
                   }
-                  final orders = s.data ?? [];
+                  final orders = (s.data ?? [])
+                      .whereType<Map<String, dynamic>>()
+                      .where((o) =>
+                          (o['currentStatus'] ?? o['status'] ?? '')
+                              .toString() !=
+                          'driver_proposed')
+                      .toList();
                   if (orders.isEmpty) {
                     return const _EmptyCard(
                         icon: Icons.route_outlined,
                         text: 'Chuyến giao hoàn tất sẽ hiển thị tại đây.');
                   }
                   return Column(
-                    children: orders.take(10).map((raw) {
-                      final o = raw as Map<String, dynamic>;
+                    children: orders.take(10).map((o) {
                       final status = (o['currentStatus'] ?? o['status'] ?? '')
                           .toString();
                       final isDelivered = status == 'delivered';
+                      final isRide = _isRideTrip(o);
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(14),
@@ -691,7 +714,9 @@ class _DriverHomeState extends State<_DriverHome> {
                                   child: Icon(
                                     isDelivered
                                         ? Icons.verified_rounded
-                                        : Icons.local_shipping_outlined,
+                                        : (isRide
+                                            ? Icons.two_wheeler_rounded
+                                            : Icons.local_shipping_outlined),
                                     color: isDelivered
                                         ? AppColors.success
                                         : AppColors.accent,
@@ -705,14 +730,15 @@ class _DriverHomeState extends State<_DriverHome> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        o['orderCode']?.toString() ?? 'Đơn giao',
+                                        o['orderCode']?.toString() ??
+                                            (isRide ? 'Chuyến xe' : 'Đơn giao'),
                                         style: GoogleFonts.inter(
                                           color: AppColors.textPrimary,
                                           fontWeight: FontWeight.w800,
                                         ),
                                       ),
                                       Text(
-                                        _tripStatusLabel(status),
+                                        _tripStatusLabel(status, isRide: isRide),
                                         style: GoogleFonts.inter(
                                           color: isDelivered
                                               ? AppColors.success
@@ -735,13 +761,13 @@ class _DriverHomeState extends State<_DriverHome> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              'Lấy: ${o['pickupAddress'] ?? 'Chưa cập nhật'}',
+                              '${isRide ? 'Đón' : 'Lấy'}: ${o['pickupAddress'] ?? 'Chưa cập nhật'}',
                               style: const TextStyle(
                                   color: AppColors.textSecondary, fontSize: 12),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Giao: ${o['deliveryAddress'] ?? 'Chưa cập nhật'}',
+                              '${isRide ? 'Đến' : 'Giao'}: ${o['deliveryAddress'] ?? 'Chưa cập nhật'}',
                               style: const TextStyle(
                                   color: AppColors.textSecondary, fontSize: 12),
                             ),

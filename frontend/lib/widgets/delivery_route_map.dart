@@ -41,6 +41,7 @@ class DeliveryRouteCard extends StatefulWidget {
     this.showMap = true,
     this.navigationPreview = false,
     this.fillViewport = false,
+    this.customerOverview = false,
   });
 
   final String pickupTitle;
@@ -69,6 +70,7 @@ class DeliveryRouteCard extends StatefulWidget {
   final bool showMap;
   final bool navigationPreview;
   final bool fillViewport;
+  final bool customerOverview;
 
   @override
   State<DeliveryRouteCard> createState() => _DeliveryRouteCardState();
@@ -279,7 +281,7 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
                   _EndpointRow(
                     icon: Icons.radio_button_checked_rounded,
                     iconColor: AppColors.accent,
-                    badge: 'ĐIỂM LẤY HÀNG',
+                    badge: widget.pickupPinLabel ?? 'ĐIỂM LẤY HÀNG',
                     title: widget.pickupTitle,
                     subtitle: widget.pickupAddress,
                   ),
@@ -346,7 +348,7 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
                   _EndpointRow(
                     icon: Icons.location_on_rounded,
                     iconColor: AppColors.success,
-                    badge: 'ĐIỂM GIAO HÀNG',
+                    badge: widget.deliveryPinLabel ?? 'ĐIỂM GIAO HÀNG',
                     title: widget.deliveryTitle,
                     subtitle: widget.deliveryAddress,
                   ),
@@ -477,19 +479,33 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
 
   Widget _mapPane() {
     final liveNav = _computeLiveNav();
-    final showTurnBanner = widget.navigationPreview && liveNav != null;
-    final liveDistLabel = liveNav != null
-        ? _fmtDist(liveNav.remainingMeters)
-        : (widget.distanceText ??
-            (_roadDistanceKm == null
-                ? '-- km'
-                : '${_roadDistanceKm!.toStringAsFixed(1)} km'));
-    final liveEtaLabel = liveNav != null
-        ? (liveNav.remainingMeters < 100
-            ? 'Đã tới'
-            : '${liveNav.remainingEtaMinutes} phút')
-        : (widget.etaText ??
-            (_roadEtaMinutes == null ? '-- phút' : '$_roadEtaMinutes phút'));
+    final showTurnBanner =
+        widget.navigationPreview && !widget.customerOverview && liveNav != null;
+    final String liveDistLabel;
+    final String liveEtaLabel;
+    if (widget.customerOverview && liveNav != null) {
+      if (liveNav.remainingMeters < 500) {
+        liveDistLabel = 'Gần tới nơi';
+        liveEtaLabel = '~1 phút';
+      } else {
+        final approxKm = (liveNav.remainingMeters / 1000).clamp(0.5, 999.0);
+        liveDistLabel = '~${approxKm < 2 ? approxKm.toStringAsFixed(1) : approxKm.round().toString()} km';
+        liveEtaLabel = '~${liveNav.remainingEtaMinutes} phút';
+      }
+    } else {
+      liveDistLabel = liveNav != null
+          ? _fmtDist(liveNav.remainingMeters)
+          : (widget.distanceText ??
+              (_roadDistanceKm == null
+                  ? '-- km'
+                  : '${_roadDistanceKm!.toStringAsFixed(1)} km'));
+      liveEtaLabel = liveNav != null
+          ? (liveNav.remainingMeters < 100
+              ? 'Đã tới'
+              : '${liveNav.remainingEtaMinutes} phút')
+          : (widget.etaText ??
+              (_roadEtaMinutes == null ? '-- phút' : '$_roadEtaMinutes phút'));
+    }
 
     return Stack(
       children: [
@@ -616,11 +632,11 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
         if (!widget.navigationPreview &&
             widget.pickupLatitude != null &&
             widget.pickupLongitude != null)
-          const Positioned(
+          Positioned(
             left: 16,
             bottom: 24,
             child: _PinTag(
-              label: 'ĐIỂM LẤY',
+              label: widget.pickupPinLabel ?? 'ĐIỂM LẤY',
               color: AppColors.accent,
               icon: Icons.storefront_rounded,
             ),
@@ -628,11 +644,11 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
         if (!widget.navigationPreview &&
             widget.deliveryLatitude != null &&
             widget.deliveryLongitude != null)
-          const Positioned(
+          Positioned(
             right: 16,
             bottom: 24,
             child: _PinTag(
-              label: 'ĐIỂM GIAO',
+              label: widget.deliveryPinLabel ?? 'ĐIỂM GIAO',
               color: AppColors.success,
               icon: Icons.flag_rounded,
             ),
@@ -677,7 +693,7 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
       delivery: delivery,
       origin: origin,
       driverHeadingRadians: liveNav?.headingRadians ?? 0.0,
-      followDriver: widget.followDriver,
+      followDriver: widget.customerOverview ? false : widget.followDriver,
       pickupPinLabel: widget.pickupPinLabel ??
           (widget.navigationPreview ? 'XUẤT PHÁT' : 'ĐIỂM LẤY'),
       deliveryPinLabel: widget.deliveryPinLabel ??
@@ -686,6 +702,7 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
       geofenceSatisfied: widget.geofenceSatisfied,
       interactive: widget.fillViewport,
       hasRoadRoute: road != null,
+      customerOverview: widget.customerOverview,
     );
   }
 }
@@ -981,6 +998,7 @@ class _OpenStreetRoadMap extends StatefulWidget {
     required this.geofenceSatisfied,
     required this.interactive,
     required this.hasRoadRoute,
+    this.customerOverview = false,
   });
   final List<_GeoPoint> points;
   final List<_GeoPoint> traveledPoints;
@@ -995,6 +1013,7 @@ class _OpenStreetRoadMap extends StatefulWidget {
   final bool geofenceSatisfied;
   final bool hasRoadRoute;
   final bool interactive;
+  final bool customerOverview;
 
   @override
   State<_OpenStreetRoadMap> createState() => _OpenStreetRoadMapState();
@@ -1050,8 +1069,10 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
     }
   }
 
+  int get _maxZoom => widget.customerOverview ? 14 : 19;
+
   void _zoomBy(int step, int currentZoom, Offset currentCenter) {
-    final zoom = (currentZoom + step).clamp(1, 19);
+    final zoom = (currentZoom + step).clamp(1, _maxZoom);
     if (zoom == currentZoom) return;
     final scale = math.pow(2, zoom - currentZoom).toDouble();
     setState(() {
@@ -1088,7 +1109,7 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
     }
     if (details.pointerCount >= 2 && details.scale != 1.0) {
       final zoomDelta = (math.log(details.scale) / math.ln2).round();
-      final targetZoom = (_scaleStartZoom + zoomDelta).clamp(1, 19);
+      final targetZoom = (_scaleStartZoom + zoomDelta).clamp(1, _maxZoom);
       if (targetZoom != currentZoom) {
         final activeCenter = _manualCenter ?? currentCenter;
         _zoomBy(targetZoom - currentZoom, currentZoom, activeCenter);
@@ -1149,7 +1170,8 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
             zoom = _manualZoom ?? 16;
             center = _world(widget.origin!, zoom);
           } else {
-            for (var candidate = 17; candidate >= 1; candidate--) {
+            final fitMax = widget.customerOverview ? 14 : 17;
+            for (var candidate = fitMax; candidate >= 1; candidate--) {
               final pixels = bounds.map((p) => _world(p, candidate));
               final minX = pixels.map((p) => p.dx).reduce(math.min);
               final maxX = pixels.map((p) => p.dx).reduce(math.max);
@@ -1244,6 +1266,7 @@ class _OpenStreetRoadMapState extends State<_OpenStreetRoadMap> {
                         leftWorld: leftWorld,
                         topWorld: topWorld,
                         hasRoadRoute: widget.hasRoadRoute,
+                        customerOverview: widget.customerOverview,
                       ),
                     ),
                   ),
@@ -1371,6 +1394,7 @@ class _RoadRoutePainter extends CustomPainter {
     required this.leftWorld,
     required this.topWorld,
     required this.hasRoadRoute,
+    this.customerOverview = false,
   });
   final List<_GeoPoint> points;
   final List<_GeoPoint> traveledPoints;
@@ -1386,6 +1410,7 @@ class _RoadRoutePainter extends CustomPainter {
   final double leftWorld;
   final double topWorld;
   final bool hasRoadRoute;
+  final bool customerOverview;
 
   Offset _screen(_GeoPoint point) {
     final scale = 256.0 * math.pow(2, zoom).toDouble();
@@ -1510,6 +1535,34 @@ class _RoadRoutePainter extends CustomPainter {
   }
 
   void _drawDriverMarker(Canvas canvas, Offset center) {
+    if (customerOverview) {
+      // Soft approximate zone ring (simulated location, not exact street GPS)
+      canvas.drawCircle(
+        center,
+        30,
+        Paint()..color = const Color(0xFF146BE8).withValues(alpha: .16),
+      );
+      canvas.drawCircle(
+        center,
+        30,
+        Paint()
+          ..color = const Color(0xFF146BE8).withValues(alpha: .42)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+      canvas.drawCircle(
+        center,
+        10,
+        Paint()..color = Colors.white,
+      );
+      canvas.drawCircle(
+        center,
+        7,
+        Paint()..color = const Color(0xFF146BE8),
+      );
+      return;
+    }
+
     // Directional navigation cone + glowing halo (no text label)
     canvas.save();
     canvas.translate(center.dx, center.dy);

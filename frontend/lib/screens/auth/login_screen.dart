@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../../services/auth_service.dart';
+import 'authenticator_login_screen.dart';
 import 'register_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 
@@ -43,14 +44,29 @@ class _LoginScreenState extends State<LoginScreen>
   }
 
   Future<void> _login() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_loading || !_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {
-      final user =
-          await _auth.login(email: _email.text, password: _password.text);
+      final result =
+          await _auth.beginLogin(email: _email.text, password: _password.text);
       if (!mounted) return;
+      Map<String, dynamic>? user;
+      if (result['requiresOtp'] == true && result['challenge'] is String) {
+        _password.clear();
+        user = await Navigator.of(context).push<Map<String, dynamic>>(
+          MaterialPageRoute(
+              builder: (_) => AuthenticatorLoginScreen(
+                    challenge: result['challenge'] as String,
+                  )),
+        );
+      } else {
+        user = result['user'] as Map<String, dynamic>;
+      }
+      if (!mounted || user == null) return;
+      final signedInUser = user;
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => DashboardScreen(user: user)),
+        MaterialPageRoute<void>(
+            builder: (_) => DashboardScreen(user: signedInUser)),
         (_) => false,
       );
     } on AuthException catch (e) {
@@ -98,8 +114,8 @@ class _LoginScreenState extends State<LoginScreen>
     resetToken.dispose();
     password.dispose();
     if (reset == true && mounted)
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Đã đổi mật khẩu thành công!')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Đã đổi mật khẩu thành công!')));
   }
 
   @override
@@ -112,7 +128,8 @@ class _LoginScreenState extends State<LoginScreen>
             opacity: _fadeAnim,
             child: Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 460),
                   child: Form(
@@ -221,8 +238,7 @@ class _LoginScreenState extends State<LoginScreen>
                                   color: AppColors.textMuted
                                       .withValues(alpha: .3))),
                           Padding(
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 14),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
                             child: Text('hoặc',
                                 style: GoogleFonts.inter(
                                     color: AppColors.textMuted, fontSize: 12)),
@@ -247,10 +263,12 @@ class _LoginScreenState extends State<LoginScreen>
                             color: Colors.transparent,
                             child: InkWell(
                               borderRadius: BorderRadius.circular(14),
-                              onTap: _loading ? null : () {
-                                // TODO: Implement Google Sign In
-                                _showError('Tính năng đang phát triển');
-                              },
+                              onTap: _loading
+                                  ? null
+                                  : () {
+                                      // TODO: Implement Google Sign In
+                                      _showError('Tính năng đang phát triển');
+                                    },
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 20, vertical: 14),
@@ -261,9 +279,10 @@ class _LoginScreenState extends State<LoginScreen>
                                       'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg',
                                       width: 20,
                                       height: 20,
-                                      errorBuilder: (_, __, ___) =>
-                                          const Icon(Icons.g_mobiledata,
-                                              size: 24, color: AppColors.accent),
+                                      errorBuilder: (_, __, ___) => const Icon(
+                                          Icons.g_mobiledata,
+                                          size: 24,
+                                          color: AppColors.accent),
                                     ),
                                     const SizedBox(width: 12),
                                     Text(
@@ -406,8 +425,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
               controller: widget.emailCtrl,
               keyboardType: TextInputType.emailAddress,
               style: GoogleFonts.inter(color: AppColors.textPrimary),
-              decoration:
-                  const InputDecoration(labelText: 'Email đăng ký'),
+              decoration: const InputDecoration(labelText: 'Email đăng ký'),
             ),
           ],
         ),
@@ -434,8 +452,8 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                       if (context.mounted) Navigator.pop(context, result);
                     } on AuthException catch (e) {
                       if (context.mounted)
-                        ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(e.message)));
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text(e.message)));
                     } finally {
                       if (mounted) setState(() => _loading = false);
                     }
@@ -481,8 +499,7 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
               controller: widget.password,
               obscureText: true,
               style: GoogleFonts.inter(color: AppColors.textPrimary),
-              decoration:
-                  const InputDecoration(labelText: 'Mật khẩu mới'),
+              decoration: const InputDecoration(labelText: 'Mật khẩu mới'),
             ),
           ],
         ),
@@ -504,8 +521,8 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
                       if (context.mounted) Navigator.pop(context, true);
                     } on AuthException catch (e) {
                       if (context.mounted)
-                        ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(e.message)));
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text(e.message)));
                     } finally {
                       if (mounted) setState(() => _loading = false);
                     }

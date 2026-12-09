@@ -10,8 +10,10 @@ const _sections = {
   'vnpay': 'VNPay',
   'reviews': 'Đánh giá',
   'management': 'Quản lý và xét duyệt',
+  'security': 'Cài đặt bảo mật',
 };
 const _navigation = {
+  'Cài đặt': {'security': Icons.shield_outlined},
   'Vận hành': {
     'overview': Icons.space_dashboard_outlined,
     'orders': Icons.local_shipping_outlined,
@@ -28,6 +30,7 @@ const _navigation = {
 };
 
 const _descriptions = {
+  'security': 'Quản lý xác thực hai bước cho tài khoản quản trị.',
   'overview': 'Theo dõi tình hình giao hàng, tài khoản và dòng tiền.',
   'orders': 'Tìm đơn hàng và kiểm tra trạng thái, địa chỉ, lịch sử giao nhận.',
   'users': 'Tra cứu thông tin và trạng thái tài khoản.',

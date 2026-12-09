@@ -43,6 +43,39 @@ class _DriverMapViewState extends State<_DriverMapView> {
     super.dispose();
   }
 
+  Future<void> _callCustomer(String rawPhone) async {
+    final phone = rawPhone.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (phone.isEmpty) return;
+    final uri = Uri(scheme: 'tel', path: phone);
+    try {
+      final launched = await launchUrl(uri);
+      if (!launched && mounted) {
+        await Clipboard.setData(ClipboardData(text: phone));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Đã sao chép số điện thoại: $phone')),
+          );
+        }
+      }
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: phone));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Đã sao chép số điện thoại: $phone')),
+        );
+      }
+    }
+  }
+
+  Future<void> _copyPhone(String phone) async {
+    await Clipboard.setData(ClipboardData(text: phone));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Đã sao chép SĐT: $phone')),
+      );
+    }
+  }
+
   void _stopLiveNavigation() {
     _liveGpsTimer?.cancel();
     _liveGpsTimer = null;
@@ -220,10 +253,12 @@ class _DriverMapViewState extends State<_DriverMapView> {
   Future<void> _advanceTrip(Map<String, dynamic> trip) async {
     if (_advancing) return;
     final id = (trip['id'] as num).toInt();
+    final isRide = _isRideTrip(trip);
     final status = trip['currentStatus']?.toString() ?? '';
     String? proofImageBase64;
     String? note;
-    if (status == 'pickup_in_progress' || status == 'delivery_in_progress') {
+    if (!isRide &&
+        (status == 'pickup_in_progress' || status == 'delivery_in_progress')) {
       final isPickup = status == 'pickup_in_progress';
       final pos = _simPosition ?? _position;
       final fallbackLat = _tripCoordinate(
@@ -383,12 +418,14 @@ class _DriverMapViewState extends State<_DriverMapView> {
             orElse: () => trips.first,
           );
           final id = (trip['id'] as num).toInt();
+          final isRide = _isRideTrip(trip);
           final currentStatus = trip['currentStatus']?.toString() ?? '';
           final goingToPickup = const {'driver_accepted', 'pickup_in_progress'}
               .contains(currentStatus);
           final endpoint = goingToPickup ? 'pickup' : 'delivery';
-          final endpointLabel =
-              goingToPickup ? 'Điểm lấy hàng' : 'Điểm giao hàng';
+          final endpointLabel = goingToPickup
+              ? (isRide ? 'Điểm đón khách' : 'Điểm lấy hàng')
+              : (isRide ? 'Điểm đến' : 'Điểm giao hàng');
           final latitude = _tripCoordinate(trip['${endpoint}Latitude'], 90);
           final longitude = _tripCoordinate(trip['${endpoint}Longitude'], 180);
           final orderPickupLat = _tripCoordinate(trip['pickupLatitude'], 90);
@@ -433,6 +470,19 @@ class _DriverMapViewState extends State<_DriverMapView> {
           final within500m = distanceToTargetMeters != null &&
               distanceToTargetMeters <= _arrivalRadiusMeters;
           final canAdvance = !requires500m || within500m;
+          final contactRole = goingToPickup
+              ? (isRide ? 'Khách đặt xe' : 'Người gửi')
+              : (isRide ? 'Khách đặt xe' : 'Người nhận');
+          final rawContactName = goingToPickup
+              ? (trip['pickupContactName'] ?? trip['customerName'])
+              : (trip['deliveryContactName'] ?? trip['customerName']);
+          final contactName = (rawContactName?.toString().trim().isNotEmpty == true)
+              ? rawContactName.toString().trim()
+              : contactRole;
+          final rawContactPhone = goingToPickup
+              ? (trip['pickupContactPhone'] ?? trip['customerPhone'])
+              : (trip['deliveryContactPhone'] ?? trip['customerPhone']);
+          final contactPhone = rawContactPhone?.toString().trim() ?? '';
           final nearby = startLat != null &&
               startLon != null &&
               hasDestination &&
@@ -440,26 +490,44 @@ class _DriverMapViewState extends State<_DriverMapView> {
                   minimumRouteDistanceMeters;
           final stepMeta = switch (currentStatus) {
             'driver_accepted' => (
-                step: 'Bước 1/4 · Đang đến điểm lấy',
-                label: 'Xác nhận đã đến điểm lấy',
+                step: isRide
+                    ? 'Bước 1/4 · Đang đến điểm đón'
+                    : 'Bước 1/4 · Đang đến điểm lấy',
+                label: isRide
+                    ? 'Xác nhận đã đến điểm đón'
+                    : 'Xác nhận đã đến điểm lấy',
                 icon: Icons.where_to_vote_rounded,
                 color: AppColors.accent,
               ),
             'pickup_in_progress' => (
-                step: 'Bước 2/4 · Đã đến điểm lấy',
-                label: 'Chụp minh chứng & Lấy hàng',
-                icon: Icons.camera_alt_rounded,
+                step: isRide
+                    ? 'Bước 2/4 · Đã đến điểm đón'
+                    : 'Bước 2/4 · Đã đến điểm lấy',
+                label: isRide
+                    ? 'Xác nhận đã đón khách'
+                    : 'Chụp minh chứng & Lấy hàng',
+                icon: isRide
+                    ? Icons.person_pin_circle_rounded
+                    : Icons.camera_alt_rounded,
                 color: AppColors.warning,
               ),
             'picked_up' => (
-                step: 'Bước 3/4 · Đã lấy hàng',
-                label: 'Bắt đầu đi giao hàng',
-                icon: Icons.local_shipping_rounded,
+                step: isRide
+                    ? 'Bước 3/4 · Đã đón khách'
+                    : 'Bước 3/4 · Đã lấy hàng',
+                label: isRide ? 'Bắt đầu chở khách' : 'Bắt đầu đi giao hàng',
+                icon: isRide
+                    ? Icons.two_wheeler_rounded
+                    : Icons.local_shipping_rounded,
                 color: AppColors.accent,
               ),
             'delivery_in_progress' => (
-                step: 'Bước 4/4 · Đang đến điểm giao',
-                label: 'Chụp minh chứng & Giao thành công',
+                step: isRide
+                    ? 'Bước 4/4 · Đang chở khách'
+                    : 'Bước 4/4 · Đang đến điểm giao',
+                label: isRide
+                    ? 'Hoàn tất chuyến xe'
+                    : 'Chụp minh chứng & Giao thành công',
                 icon: Icons.verified_rounded,
                 color: AppColors.success,
               ),
@@ -547,10 +615,12 @@ class _DriverMapViewState extends State<_DriverMapView> {
                           status: currentStatus,
                           navigationPreview: true,
                           fillViewport: true,
-                          pickupPinLabel:
-                              goingToPickup ? 'XUẤT PHÁT' : 'ĐIỂM LẤY',
-                          deliveryPinLabel:
-                              goingToPickup ? 'ĐIỂM LẤY' : 'ĐIỂM GIAO',
+                          pickupPinLabel: goingToPickup
+                              ? 'XUẤT PHÁT'
+                              : (isRide ? 'ĐIỂM ĐÓN' : 'ĐIỂM LẤY'),
+                          deliveryPinLabel: goingToPickup
+                              ? (isRide ? 'ĐIỂM ĐÓN' : 'ĐIỂM LẤY')
+                              : (isRide ? 'ĐIỂM ĐẾN' : 'ĐIỂM GIAO'),
                           pickupLatitude: nearby || !hasDestination
                               ? null
                               : (startLat ?? simStart?.latitude),
@@ -646,6 +716,100 @@ class _DriverMapViewState extends State<_DriverMapView> {
                                 ),
                               ],
                             ),
+                            if (contactPhone.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppColors.success
+                                        .withValues(alpha: .35),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: AppDeco.iconBox(
+                                        AppColors.success
+                                            .withValues(alpha: .16),
+                                        radius: 10,
+                                      ),
+                                      child: const Icon(
+                                        Icons.person_rounded,
+                                        color: AppColors.success,
+                                        size: 18,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '$contactRole: $contactName',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.inter(
+                                              color: AppColors.textPrimary,
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 1),
+                                          Text(
+                                            contactPhone,
+                                            style: GoogleFonts.inter(
+                                              color: AppColors.accent,
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Sao chép SĐT',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () => _copyPhone(contactPhone),
+                                      icon: const Icon(
+                                        Icons.copy_rounded,
+                                        size: 17,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    FilledButton.icon(
+                                      onPressed: () =>
+                                          _callCustomer(contactPhone),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: AppColors.success,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 8),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      icon: const Icon(Icons.call_rounded,
+                                          size: 16),
+                                      label: const Text(
+                                        'Gọi',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 8),
                             if (simStart != null &&
                                 destPoint != null &&

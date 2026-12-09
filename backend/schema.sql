@@ -18,6 +18,16 @@ CREATE TABLE IF NOT EXISTS users (
   UNIQUE KEY uq_users_email (email), KEY idx_users_role_status (role, status)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS admin_totp (
+  user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+  secret_encrypted VARCHAR(128) NULL,
+  pending_encrypted VARCHAR(128) NULL,
+  pending_session_id CHAR(36) NULL,
+  pending_expires_at DATETIME NULL,
+  last_counter BIGINT UNSIGNED NULL,
+  CONSTRAINT fk_admin_totp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS businesses (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   owner_user_id BIGINT UNSIGNED NOT NULL,

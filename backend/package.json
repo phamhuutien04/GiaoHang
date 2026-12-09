@@ -9,7 +9,8 @@
     "dev": "node --watch src/server.js",
     "db:migrate:stage3-stage4": "node scripts/migrate-stage3-stage4.js",
     "db:migrate:stage5": "node scripts/migrate-stage5.js",
-    "db:migrate:user-phone": "node scripts/migrate-user-phone.js"
+    "db:migrate:user-phone": "node scripts/migrate-user-phone.js",
+    "db:migrate:admin-totp": "node scripts/migrate-admin-totp.js"
   },
   "engines": {
     "node": ">=20"
@@ -23,6 +24,7 @@
     "google-auth-library": "^9.15.1",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "mysql2": "^3.11.4"
+    "mysql2": "^3.11.4",
+    "qrcode-terminal": "0.12.0"
   }
 }

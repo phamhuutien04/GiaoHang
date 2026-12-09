@@ -346,6 +346,42 @@ class _CustomerHeroBanner extends StatelessWidget {
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
+                            builder: (_) => const CreateOrderScreen(
+                                initialCategory: 'ride')),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: AppColors.success,
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.success.withValues(alpha: .38),
+                              blurRadius: 14,
+                              offset: const Offset(0, 4),
+                            )
+                          ],
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(Icons.two_wheeler_rounded,
+                              color: AppColors.primary, size: 17),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Đặt xe ngay',
+                            style: GoogleFonts.inter(
+                              color: AppColors.primary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ]),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
                             builder: (_) => const CreateOrderScreen()),
                       ),
                       child: Container(

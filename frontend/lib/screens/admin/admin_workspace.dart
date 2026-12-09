@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/auth_service.dart';
+import 'admin_authenticator_settings.dart';
 
 part 'admin_display_data.dart';
 part 'widgets/admin_components.dart';
@@ -81,7 +82,7 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
       _query = '';
       _status = '';
       _page = 1;
-      if (section != 'management') _future = _fetch();
+      if (section != 'management' && section != 'security') _future = _fetch();
     });
   }
 
@@ -239,7 +240,9 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
                                 if (wide) _tools(),
                               ]),
                           const SizedBox(height: 22),
-                          if (_section == 'management')
+                          if (_section == 'security')
+                            const AdminAuthenticatorSettings()
+                          else if (_section == 'management')
                             widget.management
                           else
                             FutureBuilder<Map<String, dynamic>>(

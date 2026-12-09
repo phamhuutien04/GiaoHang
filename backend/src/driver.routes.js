@@ -1,5 +1,9 @@
 const express=require('express');const fs=require('fs');const path=require('path');const crypto=require('crypto');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const DriverMatchingService=require('./services/driver-matching.service');const {geocodeAddress}=require('./services/geocode');const {ensureWithdrawalTables}=require('./services/withdrawals');const {getPricingSettings}=require('./services/system-settings');const router=express.Router();const types=['motorbike','car','van','truck','other'];router.use(requireAuth);
 const driverNetEarning = (fee, commissionPercent = 20) => Math.max(0, Math.round(Number(fee || 0) * (1 - Number(commissionPercent) / 100)));
+const isRideOrder = desc => {
+  const text = String(desc || '').trim().toLocaleLowerCase('vi');
+  return text.startsWith('[đặt xe') || text.includes('chuyến xe di chuyển') || text.startsWith('đặt xe');
+};
 const proofsDir = path.join(__dirname, '..', 'uploads', 'proofs');
 let proofColumnsReady = null;
 function ensureProofColumns() {
@@ -52,7 +56,7 @@ router.post('/vehicles',async(req,res,next)=>{if(req.auth.role!=='driver')return
 router.patch('/vehicles/:id',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});const {vehicleType,plateNumber,brand,model,year,registrationNumber,maxWeightKg}=req.body;const plate=typeof plateNumber==='string'?plateNumber.trim().toUpperCase():'';if(!types.includes(vehicleType)||!plate||plate.length>20||(brand&&brand.length>50)||(model&&model.length>50)||(year!=null&&(!Number.isInteger(Number(year))||Number(year)<1980||Number(year)>new Date().getFullYear()+1))||(maxWeightKg!=null&&(!Number.isFinite(Number(maxWeightKg))||Number(maxWeightKg)<=0)))return res.status(400).json({message:'Thông tin phương tiện không hợp lệ.'});let c;try{c=await db.getConnection();await c.beginTransaction();const [[old]]=await c.execute('SELECT plate_number,vehicle_type FROM vehicles WHERE id=? AND driver_user_id=? FOR UPDATE',[req.params.id,req.auth.sub]);if(!old){await c.rollback();return res.status(404).json({message:'Không tìm thấy phương tiện của bạn.'});}await c.execute("UPDATE vehicles SET vehicle_type=?,plate_number=?,brand=?,model=?,year=?,registration_number=?,max_weight_kg=?,review_status='pending',review_note=NULL,reviewed_by_user_id=NULL,reviewed_at=NULL,is_active=0 WHERE id=? AND driver_user_id=?",[vehicleType,plate,brand||null,model||null,year||null,registrationNumber||null,maxWeightKg||null,req.params.id,req.auth.sub]);await c.execute('UPDATE driver_profiles SET is_available=0,vehicle_type=?,vehicle_plate=? WHERE user_id=? AND vehicle_plate=?',[vehicleType,plate,req.auth.sub,old.plate_number]);await c.commit();res.json({message:'Đã cập nhật phương tiện. Phương tiện chờ quản trị viên duyệt lại.'});}catch(e){if(c)await c.rollback();if(e.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Biển số xe đã tồn tại.'});next(e);}finally{if(c)c.release();}});
 router.patch('/availability',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});if(typeof req.body.available!=='boolean')return res.status(400).json({message:'Trạng thái sẵn sàng không hợp lệ.'});try{const [[p]]=await db.execute("SELECT approval_status FROM driver_profiles WHERE user_id=?",[req.auth.sub]);const [[v]]=await db.execute("SELECT id FROM vehicles WHERE driver_user_id=? AND review_status='approved' AND is_active=1 LIMIT 1",[req.auth.sub]);if(req.body.available&&(!p||p.approval_status!=='approved'||!v))return res.status(403).json({message:'Cần hồ sơ tài xế và ít nhất một phương tiện được duyệt trước khi bật trạng thái sẵn sàng.'});await db.execute('UPDATE driver_profiles SET is_available=? WHERE user_id=?',[req.body.available?1:0,req.auth.sub]);if(req.body.available)await DriverMatchingService.matchWaitingOrders();res.json({isAvailable:req.body.available});}catch(e){next(e);}});
 router.patch('/location',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});const latitude=Number(req.body.latitude),longitude=Number(req.body.longitude),accuracy=req.body.accuracyMeters==null?null:Math.max(0,Math.round(Number(req.body.accuracyMeters)));if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180)return res.status(400).json({message:'Vị trí GPS không hợp lệ.'});try{await db.execute('UPDATE driver_profiles SET current_latitude=?,current_longitude=?,last_location_at=NOW() WHERE user_id=?',[latitude,longitude,req.auth.sub]);await db.execute('INSERT INTO driver_locations(user_id,latitude,longitude,accuracy_meters) VALUES(?,?,?,?)',[req.auth.sub,latitude,longitude,Number.isFinite(accuracy)?accuracy:null]);await DriverMatchingService.matchWaitingOrders();res.json({message:'Đã cập nhật vị trí và tìm đơn gần bạn.'});}catch(e){next(e);}});
-router.get('/offers',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});try{const {commissionPercent}=await getPricingSettings();const [offers]=await db.execute(`SELECT o.id,o.order_code AS orderCode,o.pickup_address AS pickupAddress,o.delivery_address AS deliveryAddress,CAST(o.delivery_fee AS DOUBLE) AS deliveryFee,h.assignment_data AS matching FROM orders o JOIN driver_assignments a ON a.order_id=o.id AND a.driver_user_id=? AND a.is_current=1 LEFT JOIN driver_assignment_history h ON h.order_id=o.id AND h.driver_user_id=? AND h.assignment_status='proposed' WHERE o.current_status='driver_proposed' ORDER BY a.assigned_at DESC`,[req.auth.sub,req.auth.sub]);res.json({offers:offers.map(o=>({...o,driverEarning:driverNetEarning(o.deliveryFee,commissionPercent),commissionRate:commissionPercent,matching:typeof o.matching==='string'?JSON.parse(o.matching):o.matching}))});}catch(e){next(e);}});
+router.get('/offers',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});try{const {commissionPercent,rideCommissionPercent}=await getPricingSettings();const [offers]=await db.execute(`SELECT o.id,o.order_code AS orderCode,o.pickup_address AS pickupAddress,o.delivery_address AS deliveryAddress,o.package_description AS packageDescription,CAST(o.delivery_fee AS DOUBLE) AS deliveryFee,h.assignment_data AS matching FROM orders o JOIN driver_assignments a ON a.order_id=o.id AND a.driver_user_id=? AND a.is_current=1 LEFT JOIN driver_assignment_history h ON h.order_id=o.id AND h.driver_user_id=? AND h.assignment_status='proposed' WHERE o.current_status='driver_proposed' ORDER BY a.assigned_at DESC`,[req.auth.sub,req.auth.sub]);res.json({offers:offers.map(o=>{const rate=isRideOrder(o.packageDescription)?rideCommissionPercent:commissionPercent;return {...o,isRide:isRideOrder(o.packageDescription),driverEarning:driverNetEarning(o.deliveryFee,rate),commissionRate:rate,matching:typeof o.matching==='string'?JSON.parse(o.matching):o.matching};})});}catch(e){next(e);}});
 router.post('/offers/:orderId/reject',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});const reason=typeof req.body.reason==='string'?req.body.reason.trim():'';if(reason.length<3||reason.length>500)return res.status(400).json({message:'Vui lòng chọn lý do từ chối chuyến.'});try{const [r]=await db.execute(`UPDATE orders o JOIN driver_assignments a ON a.order_id=o.id SET o.assigned_driver_user_id=NULL,o.status='matching',o.current_status='searching_driver',a.is_current=0,a.rejected_at=NOW(),a.rejection_reason=? WHERE o.id=? AND a.driver_user_id=? AND a.is_current=1 AND o.current_status='driver_proposed'`,[reason,req.params.orderId,req.auth.sub]);if(!r.affectedRows)return res.status(409).json({message:'Đề nghị chuyến không còn khả dụng.'});await db.execute("UPDATE driver_assignment_history SET assignment_status='rejected',rejected_at=NOW(),rejection_reason=? WHERE order_id=? AND driver_user_id=? AND assignment_status='proposed'",[reason,req.params.orderId,req.auth.sub]);await db.execute("INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,'driver_proposed','searching_driver',?,'driver',?)",[req.params.orderId,req.auth.sub,reason]);await DriverMatchingService.proposeNearestDriver(req.params.orderId);res.json({message:'Đã từ chối chuyến. Hệ thống sẽ tìm tài xế khác.'});}catch(e){next(e);}});
 router.post('/offers/:orderId/accept',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});try{const [r]=await db.execute(`UPDATE orders o JOIN driver_assignments a ON a.order_id=o.id SET o.status='assigned',o.current_status='driver_accepted',a.accepted_at=NOW() WHERE o.id=? AND a.driver_user_id=? AND a.is_current=1 AND o.current_status='driver_proposed'`,[req.params.orderId,req.auth.sub]);if(!r.affectedRows)return res.status(409).json({message:'Đơn không còn khả dụng.'});await db.execute("UPDATE driver_assignment_history SET assignment_status='accepted',accepted_at=NOW() WHERE order_id=? AND driver_user_id=? AND assignment_status='proposed'",[req.params.orderId,req.auth.sub]);await db.execute("INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,'driver_proposed','driver_accepted',?,'driver','Tài xế đã nhận đơn')",[req.params.orderId,req.auth.sub]);res.json({message:'Đã nhận đơn giao hàng.'});}catch(e){next(e);}});
 router.post('/orders/:orderId/cancel',async(req,res,next)=>{if(req.auth.role!=='driver')return res.status(403).json({message:'Chức năng này dành cho tài xế.'});const reason=typeof req.body.reason==='string'?req.body.reason.trim():'';if(reason.length<3||reason.length>500)return res.status(400).json({message:'Vui lòng chọn lý do hủy chuyến.'});try{const [[order]]=await db.execute("SELECT id,current_status FROM orders WHERE id=? AND assigned_driver_user_id=? AND current_status IN ('driver_accepted','pickup_in_progress')",[req.params.orderId,req.auth.sub]);if(!order)return res.status(409).json({message:'Chuyến không thể hủy ở trạng thái hiện tại.'});await db.execute("UPDATE orders SET assigned_driver_user_id=NULL,status='matching',current_status='searching_driver' WHERE id=?",[order.id]);await db.execute("UPDATE driver_assignments SET is_current=0,rejected_at=NOW(),rejection_reason=? WHERE order_id=? AND driver_user_id=? AND is_current=1",[reason,order.id,req.auth.sub]);await db.execute("UPDATE driver_assignment_history SET assignment_status='cancelled',rejected_at=NOW(),rejection_reason=? WHERE order_id=? AND driver_user_id=? AND assignment_status='accepted'",[reason,order.id,req.auth.sub]);await db.execute("INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,?,'searching_driver',?,'driver',?)",[order.id,order.current_status,req.auth.sub,reason]);await DriverMatchingService.proposeNearestDriver(order.id);res.json({message:'Đã hủy chuyến. Đơn sẽ được chuyển cho tài xế khác.'});}catch(e){next(e);}});
@@ -78,7 +82,7 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
     c = await db.getConnection();
     await c.beginTransaction();
     const [[order]] = await c.execute(
-      'SELECT id, order_code AS orderCode, current_status, delivery_fee FROM orders WHERE id=? AND assigned_driver_user_id=? FOR UPDATE',
+      'SELECT id, order_code AS orderCode, current_status, delivery_fee, package_description AS packageDescription FROM orders WHERE id=? AND assigned_driver_user_id=? FOR UPDATE',
       [req.params.orderId, req.auth.sub],
     );
     if (!order) {
@@ -91,8 +95,16 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
       return res.status(409).json({ message: 'Chuyến không thể chuyển sang bước tiếp theo.' });
     }
     let proofUrl = null;
+    const isRide = isRideOrder(order.packageDescription);
     const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
-    if (nextStatus === 'picked_up' || nextStatus === 'delivered') {
+    const rideLabels = {
+      pickup_in_progress: 'Tài xế đã đến điểm đón',
+      picked_up: 'Tài xế đã đón khách',
+      delivery_in_progress: 'Đang chở khách đến điểm đến',
+      delivered: 'Hoàn tất chuyến xe',
+    };
+    const stepLabel = isRide ? rideLabels[nextStatus] : labels[nextStatus];
+    if (!isRide && (nextStatus === 'picked_up' || nextStatus === 'delivered')) {
       const rawImage = req.body?.proofImageBase64;
       if (typeof rawImage !== 'string' || !rawImage.trim()) {
         await c.rollback();
@@ -132,7 +144,7 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
         [nextStatus, legacyStatus, order.id],
       );
     }
-    const reasonText = note ? `${labels[nextStatus]} (${note})` : labels[nextStatus];
+    const reasonText = note ? `${stepLabel} (${note})` : stepLabel;
     await c.execute(
       'INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,?,?,?,?,?)',
       [order.id, order.current_status, nextStatus, req.auth.sub, 'driver', reasonText],
@@ -151,8 +163,11 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
         'UPDATE driver_profiles SET completed_orders=completed_orders+1, is_available=1 WHERE user_id=?',
         [req.auth.sub],
       );
-      const { commissionPercent } = await getPricingSettings();
-      creditedEarning = driverNetEarning(order.delivery_fee, commissionPercent);
+      const { commissionPercent, rideCommissionPercent } = await getPricingSettings();
+      const effectiveRate = isRideOrder(order.packageDescription)
+        ? rideCommissionPercent
+        : commissionPercent;
+      creditedEarning = driverNetEarning(order.delivery_fee, effectiveRate);
       if (creditedEarning > 0) {
         await c.execute(
           "INSERT IGNORE INTO wallets (user_id, balance, status) VALUES (?, 0.00, 'active')",
@@ -180,7 +195,9 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
                 creditedEarning,
                 balanceBefore,
                 balanceAfter,
-                `Thu nhập giao đơn ${order.orderCode || '#' + order.id}`,
+                isRideOrder
+                  ? `Thu nhập chuyến xe ${order.orderCode || '#' + order.id}`
+                  : `Thu nhập giao đơn ${order.orderCode || '#' + order.id}`,
                 order.id,
               ],
             );
@@ -191,7 +208,9 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
     await c.commit();
     return res.json({
       message: nextStatus === 'delivered' && creditedEarning != null
-        ? `Giao hàng thành công! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`
+        ? (isRideOrder
+            ? `Hoàn tất chuyến xe! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`
+            : `Giao hàng thành công! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`)
         : labels[nextStatus],
       currentStatus: nextStatus,
       proofImage: proofUrl,
@@ -210,12 +229,18 @@ router.get('/activity', async (req, res, next) => {
   }
   try {
     await ensureProofColumns();
-    const { commissionPercent } = await getPricingSettings();
-    const keepRatio = Math.max(0, 1 - Number(commissionPercent) / 100);
+    const { commissionPercent, rideCommissionPercent } = await getPricingSettings();
+    const deliveryKeepRatio = Math.max(0, 1 - Number(commissionPercent) / 100);
+    const rideKeepRatio = Math.max(0, 1 - Number(rideCommissionPercent) / 100);
     const [orders] = await db.execute(
       `SELECT o.id, o.order_code AS orderCode, o.status, o.current_status AS currentStatus,
         o.pickup_address AS pickupAddress, o.delivery_address AS deliveryAddress,
+        o.package_description AS packageDescription,
         o.pickup_contact_name AS pickupContactName, o.delivery_contact_name AS deliveryContactName,
+        COALESCE(NULLIF(o.pickup_contact_phone, ''), cu.phone) AS pickupContactPhone,
+        COALESCE(NULLIF(o.delivery_contact_phone, ''), cu.phone) AS deliveryContactPhone,
+        cu.full_name AS customerName,
+        cu.phone AS customerPhone,
         CAST(o.pickup_latitude AS DOUBLE) AS pickupLatitude,
         CAST(o.pickup_longitude AS DOUBLE) AS pickupLongitude,
         CAST(o.delivery_latitude AS DOUBLE) AS deliveryLatitude,
@@ -230,7 +255,7 @@ router.get('/activity', async (req, res, next) => {
              AND wt.reference_id = o.id
              AND wt.transaction_type = 'deposit'
            ORDER BY wt.id DESC LIMIT 1),
-          ROUND(CAST(o.delivery_fee AS DOUBLE) * ?)
+          ROUND(CAST(o.delivery_fee AS DOUBLE) * CASE WHEN (o.package_description LIKE '[Đặt xe%' OR LOWER(o.package_description) LIKE '%chuyến xe di chuyển%' OR LOWER(o.package_description) LIKE 'đặt xe%') THEN ? ELSE ? END)
         ) AS driverEarning,
         COALESCE(
           (SELECT CAST(wt.amount AS DOUBLE)
@@ -241,14 +266,16 @@ router.get('/activity', async (req, res, next) => {
              AND wt.reference_id = o.id
              AND wt.transaction_type = 'deposit'
            ORDER BY wt.id DESC LIMIT 1),
-          ROUND(CAST(CASE WHEN o.current_status='delivered' THEN o.delivery_fee * ? ELSE 0 END AS DOUBLE))
+          ROUND(CAST(CASE WHEN o.current_status='delivered' THEN o.delivery_fee * (CASE WHEN (o.package_description LIKE '[Đặt xe%' OR LOWER(o.package_description) LIKE '%chuyến xe di chuyển%' OR LOWER(o.package_description) LIKE 'đặt xe%') THEN ? ELSE ? END) ELSE 0 END AS DOUBLE))
         ) AS earnedAmount,
         o.pickup_proof_image AS pickupProofImage,
         o.delivery_proof_image AS deliveryProofImage,
         o.created_at AS createdAt, o.delivered_at AS deliveredAt
-      FROM orders o WHERE o.assigned_driver_user_id=?
+      FROM orders o
+      LEFT JOIN users cu ON cu.id = o.customer_user_id
+      WHERE o.assigned_driver_user_id=?
       ORDER BY o.created_at DESC LIMIT 200`,
-      [keepRatio, keepRatio, req.auth.sub],
+      [rideKeepRatio, deliveryKeepRatio, rideKeepRatio, deliveryKeepRatio, req.auth.sub],
     );
     const activeStatuses = new Set(['driver_accepted', 'pickup_in_progress', 'picked_up', 'delivery_in_progress']);
     for (const order of orders) {

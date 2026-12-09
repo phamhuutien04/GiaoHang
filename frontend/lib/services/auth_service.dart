@@ -3,7 +3,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 class AuthException implements Exception {
-  const AuthException(this.message);
+  const AuthException(this.message, {this.code});
+  final String? code;
   final String message;
   @override
   String toString() => message;
@@ -37,7 +38,7 @@ class AuthService {
     }
     final body = _decodeBody(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw AuthException(body['message'] as String? ?? 'Yêu cầu thất bại.');
+      throw AuthException(body['message'] as String? ?? 'Yêu cầu thất bại.', code: body['code'] as String?);
     }
     final token = body['token'];
     if (token is String && token.isNotEmpty) {
@@ -54,14 +55,34 @@ class AuthService {
     return body;
   }
 
-  Future<Map<String, dynamic>> login({
+  Future<Map<String, dynamic>> beginLogin({
     required String email,
     required String password,
-  }) async =>
-      (await _post('/auth/login', {
-        'email': email.trim(),
-        'password': password,
+  }) => _post('/auth/login', {'email': email.trim(), 'password': password});
+
+  Future<Map<String, dynamic>> verifyLogin({
+    required String challenge,
+    required String otpCode,
+  }) async => (await _post('/auth/login/2fa', {
+        'challenge': challenge,
+        'otpCode': otpCode,
       }))['user'] as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> authenticatorStatus() => _request('GET', '/auth/2fa');
+
+  Future<Map<String, dynamic>> changeAuthenticator(String action, Map<String, String> data) =>
+      _request('POST', '/auth/2fa/$action', data: data);
+
+  Future<Map<String, dynamic>> changeAdminPassword({
+    required String currentPassword,
+    required String newPassword,
+    String? otpCode,
+  }) =>
+      _request('POST', '/auth/change-password', data: {
+        'currentPassword': currentPassword,
+        'newPassword': newPassword,
+        if (otpCode != null) 'otpCode': otpCode,
+      });
 
   Future<Map<String, dynamic>> register({
     required String fullName,
@@ -425,6 +446,7 @@ class AuthService {
 
   Future<Map<String, dynamic>> updateAdminPricingSettings({
     required double commissionPercent,
+    double? rideCommissionPercent,
     required double includedWeightKg,
     required double feePerKg,
     required double volumeDivisor,
@@ -432,6 +454,8 @@ class AuthService {
   }) async =>
       _request('PATCH', '/admin/settings/pricing', data: {
         'commissionPercent': commissionPercent,
+        if (rideCommissionPercent != null)
+          'rideCommissionPercent': rideCommissionPercent,
         'includedWeightKg': includedWeightKg,
         'feePerKg': feePerKg,
         'volumeDivisor': volumeDivisor,

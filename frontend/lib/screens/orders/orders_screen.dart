@@ -25,6 +25,22 @@ const Map<String, String> orderStatusLabels = {
   'cancelled': 'Đã hủy',
 };
 
+String orderStatusLabelFor(String status, {bool isRide = false}) {
+  if (!isRide) return orderStatusLabels[status] ?? status;
+  return switch (status) {
+    'pending_assignment' => 'Chờ tìm tài xế',
+    'searching_driver' => 'Đang tìm tài xế',
+    'driver_proposed' || 'driver_assigned' => 'Đã tìm thấy tài xế',
+    'driver_accepted' => 'Tài xế đang đến đón',
+    'pickup_in_progress' => 'Tài xế đã đến điểm đón',
+    'picked_up' => 'Đã lên xe',
+    'delivery_in_progress' => 'Đang trên đường đến đích',
+    'delivered' => 'Hoàn tất chuyến xe',
+    'cancelled' => 'Đã hủy chuyến',
+    _ => orderStatusLabels[status] ?? status,
+  };
+}
+
 Color orderStatusColor(String status) => switch (status) {
       'pending_assignment' || 'searching_driver' => AppColors.warning,
       'driver_proposed' || 'driver_assigned' || 'driver_accepted' => AppColors.info,
@@ -437,8 +453,7 @@ class _OrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = orderStatusColor(order.currentStatus);
-    final label =
-        orderStatusLabels[order.currentStatus] ?? order.currentStatus;
+    final label = orderStatusLabelFor(order.currentStatus, isRide: order.isRide);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -461,21 +476,52 @@ class _OrderCard extends StatelessWidget {
                       height: 40,
                       decoration:
                           AppDeco.iconBox(color.withValues(alpha: .15)),
-                      child: Icon(Icons.local_shipping_rounded,
-                          color: color, size: 20),
+                      child: Icon(
+                          order.isRide
+                              ? Icons.two_wheeler_rounded
+                              : Icons.local_shipping_rounded,
+                          color: color,
+                          size: 20),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            order.orderNumber,
-                            style: GoogleFonts.inter(
-                              color: AppColors.textPrimary,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                            ),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  order.orderNumber,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    color: AppColors.textPrimary,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                              if (order.isRide) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.accent
+                                        .withValues(alpha: .16),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'Đặt xe',
+                                    style: GoogleFonts.inter(
+                                      color: AppColors.accent,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -506,7 +552,10 @@ class _OrderCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              order.pickupAddress ?? 'Điểm lấy hàng đã chọn',
+                              order.pickupAddress ??
+                                  (order.isRide
+                                      ? 'Điểm đón đã chọn'
+                                      : 'Điểm lấy hàng đã chọn'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.inter(
@@ -523,7 +572,10 @@ class _OrderCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              order.deliveryAddress ?? 'Điểm giao hàng đã chọn',
+                              order.deliveryAddress ??
+                                  (order.isRide
+                                      ? 'Điểm đến đã chọn'
+                                      : 'Điểm giao hàng đã chọn'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.inter(
@@ -548,8 +600,12 @@ class _OrderCard extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.delivery_dining_rounded,
-                            color: AppColors.info, size: 18),
+                        Icon(
+                            order.isRide
+                                ? Icons.two_wheeler_rounded
+                                : Icons.delivery_dining_rounded,
+                            color: AppColors.info,
+                            size: 18),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -802,7 +858,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final statusColor =
         current != null ? orderStatusColor(current.currentStatus) : AppColors.info;
     final statusLabel = current != null
-        ? (orderStatusLabels[current.currentStatus] ?? current.currentStatus)
+        ? orderStatusLabelFor(current.currentStatus, isRide: current.isRide)
         : '';
 
     return Scaffold(
@@ -871,14 +927,26 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                     // ── Route & Live Shipper Tracking ──
                                     DeliveryRouteCard(
                                       pickupTitle: current.pickupName ??
-                                          'Người gửi / Điểm lấy',
+                                          (current.isRide
+                                              ? 'Hành khách'
+                                              : 'Người gửi / Điểm lấy'),
                                       pickupAddress: current.pickupAddress ??
-                                          'Địa chỉ lấy hàng mặc định',
-                                      deliveryTitle: current.deliveryName ??
-                                          'Người nhận hàng',
+                                          (current.isRide
+                                              ? 'Điểm đón'
+                                              : 'Địa chỉ lấy hàng mặc định'),
+                                      deliveryTitle: current.isRide
+                                          ? 'Điểm đến'
+                                          : (current.deliveryName ??
+                                              'Người nhận hàng'),
                                       deliveryAddress:
                                           current.deliveryAddress ??
-                                              'Địa chỉ giao hàng',
+                                              (current.isRide
+                                                  ? 'Điểm đến'
+                                                  : 'Địa chỉ giao hàng'),
+                                      pickupPinLabel:
+                                          current.isRide ? 'ĐIỂM ĐÓN' : null,
+                                      deliveryPinLabel:
+                                          current.isRide ? 'ĐIỂM ĐẾN' : null,
                                       status: current.currentStatus,
                                       driverName: current.driverName,
                                       driverPlate: current.driverPlate,
@@ -906,6 +974,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                           : null,
                                       showMap: current.pickupLatitude != null ||
                                           current.deliveryLatitude != null,
+                                      customerOverview: true,
                                     ),
                                     if (const {
                                       'driver_accepted',
@@ -938,8 +1007,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                             Expanded(
                                               child: Text(
                                                 current.driverLatitude != null
-                                                    ? 'Đang cập nhật hành trình shipper trực tiếp.'
-                                                    : 'Đang chờ tín hiệu vị trí từ shipper…',
+                                                    ? 'Mô phỏng vị trí tương đối của tài xế trên tuyến đường.'
+                                                    : 'Đang chờ tín hiệu vị trí từ tài xế…',
                                                 style: GoogleFonts.inter(
                                                   color: AppColors.textPrimary,
                                                   fontSize: 12,
@@ -980,6 +1049,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                         'delivered') ...[
                                       _DriverReviewCard(
                                         orderId: current.id,
+                                        isRide: current.isRide,
                                         driverName: current.driverName,
                                         driverPlate: current.driverPlate,
                                         existingReview: _review,
@@ -998,14 +1068,21 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text('Thông tin đơn hàng',
+                                          Text(
+                                              current.isRide
+                                                  ? 'Thông tin chuyến xe'
+                                                  : 'Thông tin đơn hàng',
                                               style: GoogleFonts.inter(
                                                 color: AppColors.textPrimary,
                                                 fontSize: 16,
                                                 fontWeight: FontWeight.w800,
                                               )),
                                           const SizedBox(height: 14),
-                                          InfoRow('Mã đơn', current.orderNumber),
+                                          InfoRow(
+                                              current.isRide
+                                                  ? 'Mã chuyến'
+                                                  : 'Mã đơn',
+                                              current.orderNumber),
                                           InfoRow('Trạng thái', statusLabel,
                                               valueColor: statusColor),
                                           InfoRow(
@@ -1046,9 +1123,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                                 icon: const Icon(
                                                     Icons.cancel_outlined,
                                                     size: 18),
-                                                label: const Text(
-                                                  'Hủy đơn hàng',
-                                                  style: TextStyle(
+                                                label: Text(
+                                                  current.isRide
+                                                      ? 'Hủy chuyến xe'
+                                                      : 'Hủy đơn hàng',
+                                                  style: const TextStyle(
                                                       fontWeight:
                                                           FontWeight.w700),
                                                 ),
@@ -1059,8 +1138,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                       ),
                                     ),
                                     const SizedBox(height: 20),
-                                    if (current.pickupProofImage != null ||
-                                        current.deliveryProofImage != null) ...[
+                                    if (!current.isRide &&
+                                        (current.pickupProofImage != null ||
+                                            current.deliveryProofImage !=
+                                                null)) ...[
                                       Container(
                                         padding: const EdgeInsets.all(20),
                                         decoration: AppDeco.card(),
@@ -1119,6 +1200,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                                   items.length,
                                                   (i) => _TransitionTile(
                                                     transition: items[i],
+                                                    isRide: current.isRide,
                                                     isLast:
                                                         i == items.length - 1,
                                                   ),
@@ -1139,7 +1221,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text('Ghi chú giao nhận',
+                                          Text(
+                                              current.isRide
+                                                  ? 'Ghi chú chuyến xe'
+                                                  : 'Ghi chú giao nhận',
                                               style: GoogleFonts.inter(
                                                 color: AppColors.textPrimary,
                                                 fontSize: 16,
@@ -1229,8 +1314,13 @@ List<StatusTransition> _compactTransitions(List<StatusTransition> raw) {
 }
 
 class _TransitionTile extends StatelessWidget {
-  const _TransitionTile({required this.transition, this.isLast = false});
+  const _TransitionTile({
+    required this.transition,
+    this.isRide = false,
+    this.isLast = false,
+  });
   final StatusTransition transition;
+  final bool isRide;
   final bool isLast;
 
   (String, IconData, Color) _meta(String status) => switch (status) {
@@ -1240,27 +1330,27 @@ class _TransitionTile extends StatelessWidget {
             AppColors.warning,
           ),
         'driver_accepted' => (
-            'Tài xế nhận đơn',
-            Icons.delivery_dining_rounded,
+            isRide ? 'Tài xế nhận chuyến' : 'Tài xế nhận đơn',
+            isRide ? Icons.two_wheeler_rounded : Icons.delivery_dining_rounded,
             AppColors.info,
           ),
         'picked_up' || 'delivery_in_progress' => (
-            'Đang giao hàng',
-            Icons.local_shipping_rounded,
+            isRide ? 'Đang chở khách' : 'Đang giao hàng',
+            isRide ? Icons.two_wheeler_rounded : Icons.local_shipping_rounded,
             AppColors.accent,
           ),
         'delivered' => (
-            'Đã giao hàng',
+            isRide ? 'Hoàn tất chuyến xe' : 'Đã giao hàng',
             Icons.check_circle_rounded,
             AppColors.success,
           ),
         'cancelled' => (
-            'Đã hủy đơn',
+            isRide ? 'Đã hủy chuyến' : 'Đã hủy đơn',
             Icons.cancel_rounded,
             AppColors.error,
           ),
         _ => (
-            orderStatusLabels[status] ?? status,
+            orderStatusLabelFor(status, isRide: isRide),
             Icons.circle_notifications_rounded,
             orderStatusColor(status),
           ),
@@ -1364,6 +1454,7 @@ class Order {
     this.driverRating,
     this.pickupProofImage,
     this.deliveryProofImage,
+    this.packageDescription,
   });
 
   final int id;
@@ -1389,10 +1480,27 @@ class Order {
   final double? driverRating;
   final String? pickupProofImage;
   final String? deliveryProofImage;
+  final String? packageDescription;
+
+  bool get isRide {
+    final desc = (packageDescription ?? '').trim().toLowerCase();
+    final pName = (pickupName ?? '').trim().toLowerCase();
+    final pAddr = (pickupAddress ?? '').trim().toLowerCase();
+    return desc.startsWith('[đặt xe') ||
+        desc.contains('chuyến xe di chuyển') ||
+        desc.contains('chuyến đi hành khách') ||
+        desc.contains('chở người') ||
+        desc.startsWith('đặt xe') ||
+        pName == 'hành khách' ||
+        pAddr.startsWith('điểm đón gps');
+  }
 
   factory Order.fromJson(Map<String, dynamic> json) => Order(
         id: (json['id'] as num).toInt(),
-        orderNumber: (json['order_number'] ?? json['orderCode'] ?? '#${json['id']}')
+        orderNumber: (json['order_number'] ??
+                json['order_code'] ??
+                json['orderCode'] ??
+                '#${json['id']}')
             .toString(),
         currentStatus:
             (json['current_status'] ?? json['status'] ?? 'pending_assignment')
@@ -1441,6 +1549,7 @@ class Order {
             (json['driver_rating'] ?? json['driverRating'] ?? '').toString()),
         pickupProofImage: (json['pickup_proof_image'] ?? json['pickupProofImage']) as String?,
         deliveryProofImage: (json['delivery_proof_image'] ?? json['deliveryProofImage']) as String?,
+        packageDescription: (json['package_description'] ?? json['packageDescription']) as String?,
       );
 }
 
@@ -1462,7 +1571,6 @@ class _CustomerLiveTrackScreenState extends State<_CustomerLiveTrackScreen> {
   final _auth = AuthService();
   late Order _order = widget.initialOrder;
   Timer? _poller;
-  bool _followDriver = true;
 
   @override
   void initState() {
@@ -1494,7 +1602,8 @@ class _CustomerLiveTrackScreenState extends State<_CustomerLiveTrackScreen> {
   @override
   Widget build(BuildContext context) {
     final status = _order.currentStatus;
-    final statusLabel = orderStatusLabels[status] ?? status;
+    final isRide = _order.isRide;
+    final statusLabel = orderStatusLabelFor(status, isRide: isRide);
     final statusColor = orderStatusColor(status);
     final goingToPickup =
         status == 'driver_accepted' || status == 'pickup_in_progress';
@@ -1523,7 +1632,7 @@ class _CustomerLiveTrackScreenState extends State<_CustomerLiveTrackScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Hành trình giao hàng',
+                            isRide ? 'Hành trình chuyến xe' : 'Hành trình giao hàng',
                             style: GoogleFonts.inter(
                               color: AppColors.textPrimary,
                               fontSize: 16,
@@ -1557,36 +1666,32 @@ class _CustomerLiveTrackScreenState extends State<_CustomerLiveTrackScreen> {
             ),
             Expanded(
               child: DeliveryRouteCard(
-                pickupTitle: _order.pickupName ?? 'Điểm lấy hàng',
+                pickupTitle: _order.pickupName ??
+                    (isRide ? 'Điểm đón' : 'Điểm lấy hàng'),
                 pickupAddress: _order.pickupAddress ?? '',
                 deliveryTitle: goingToPickup
-                    ? (_order.pickupName ?? 'Điểm lấy hàng')
-                    : (_order.deliveryName ?? 'Điểm giao hàng'),
+                    ? (_order.pickupName ??
+                        (isRide ? 'Điểm đón' : 'Điểm lấy hàng'))
+                    : (_order.deliveryName ??
+                        (isRide ? 'Điểm đến' : 'Điểm giao hàng')),
                 deliveryAddress: goingToPickup
                     ? (_order.pickupAddress ?? '')
                     : (_order.deliveryAddress ?? ''),
                 status: status,
                 driverName: _order.driverName,
                 driverPlate: _order.driverPlate,
-                navigationPreview: true,
+                navigationPreview: false,
+                customerOverview: true,
                 fillViewport: true,
-                pickupPinLabel: goingToPickup ? 'TÀI XẾ' : 'ĐIỂM LẤY',
-                deliveryPinLabel: goingToPickup ? 'ĐIỂM LẤY' : 'ĐIỂM GIAO',
-                pickupLatitude: goingToPickup
-                    ? _order.driverLatitude
-                    : _order.pickupLatitude,
-                pickupLongitude: goingToPickup
-                    ? _order.driverLongitude
-                    : _order.pickupLongitude,
-                deliveryLatitude: goingToPickup
-                    ? _order.pickupLatitude
-                    : _order.deliveryLatitude,
-                deliveryLongitude: goingToPickup
-                    ? _order.pickupLongitude
-                    : _order.deliveryLongitude,
+                pickupPinLabel: isRide ? 'ĐIỂM ĐÓN' : 'ĐIỂM LẤY',
+                deliveryPinLabel: isRide ? 'ĐIỂM ĐẾN' : 'ĐIỂM GIAO',
+                pickupLatitude: _order.pickupLatitude,
+                pickupLongitude: _order.pickupLongitude,
+                deliveryLatitude: _order.deliveryLatitude,
+                deliveryLongitude: _order.deliveryLongitude,
                 driverLatitude: _order.driverLatitude,
                 driverLongitude: _order.driverLongitude,
-                followDriver: _followDriver && hasDriverPos,
+                followDriver: false,
               ),
             ),
             Material(
@@ -1618,7 +1723,9 @@ class _CustomerLiveTrackScreenState extends State<_CustomerLiveTrackScreen> {
                               Text(
                                 _order.driverName?.trim().isNotEmpty == true
                                     ? _order.driverName!
-                                    : 'Tài xế đang giao hàng',
+                                    : (isRide
+                                        ? 'Tài xế đang phục vụ chuyến xe'
+                                        : 'Tài xế đang giao hàng'),
                                 style: GoogleFonts.inter(
                                   color: AppColors.textPrimary,
                                   fontSize: 14,
@@ -1641,29 +1748,24 @@ class _CustomerLiveTrackScreenState extends State<_CustomerLiveTrackScreen> {
                             ],
                           ),
                         ),
-                        OutlinedButton.icon(
-                          onPressed: hasDriverPos
-                              ? () => setState(
-                                  () => _followDriver = !_followDriver)
-                              : null,
-                          icon: Icon(
-                            _followDriver
-                                ? Icons.gps_fixed_rounded
-                                : Icons.gps_not_fixed_rounded,
-                            size: 16,
-                          ),
-                          label: Text(
-                            _followDriver ? 'Đang bám xe' : 'Bám theo xe',
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                        StatusBadge(
+                          label: hasDriverPos
+                              ? 'Mô phỏng vị trí'
+                              : 'Đang định vị',
+                          color: AppColors.accent,
+                          small: true,
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
                     Text(
                       goingToPickup
-                          ? 'Đang đến điểm lấy: ${_order.pickupAddress ?? ''}'
-                          : 'Đang giao đến: ${_order.deliveryAddress ?? ''}',
+                          ? (isRide
+                              ? 'Tài xế đang trên đường đến đón bạn'
+                              : 'Tài xế đang trên đường đến điểm lấy hàng')
+                          : (isRide
+                              ? 'Đang di chuyển đến điểm đến'
+                              : 'Tài xế đang trên đường giao hàng'),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.inter(
@@ -1685,6 +1787,7 @@ class _CustomerLiveTrackScreenState extends State<_CustomerLiveTrackScreen> {
 class _DriverReviewCard extends StatefulWidget {
   const _DriverReviewCard({
     required this.orderId,
+    this.isRide = false,
     this.driverName,
     this.driverPlate,
     this.existingReview,
@@ -1692,6 +1795,7 @@ class _DriverReviewCard extends StatefulWidget {
   });
 
   final int orderId;
+  final bool isRide;
   final String? driverName;
   final String? driverPlate;
   final Map<String, dynamic>? existingReview;
@@ -1707,12 +1811,22 @@ class _DriverReviewCardState extends State<_DriverReviewCard> {
   int _rating = 5;
   bool _submitting = false;
 
-  static const _quickTags = [
+  static const _deliveryQuickTags = [
     'Giao hàng nhanh',
     'Tài xế thân thiện',
     'Hàng hóa nguyên vẹn',
     'Đúng giờ',
   ];
+
+  static const _rideQuickTags = [
+    'Lái xe an toàn',
+    'Tài xế thân thiện',
+    'Đón đúng giờ',
+    'Xe sạch sẽ',
+  ];
+
+  List<String> get _quickTags =>
+      widget.isRide ? _rideQuickTags : _deliveryQuickTags;
 
   @override
   void dispose() {
@@ -1849,7 +1963,9 @@ class _DriverReviewCardState extends State<_DriverReviewCard> {
           if (driverInfo.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
-              'Tài xế giao đơn: $driverInfo',
+              widget.isRide
+                  ? 'Tài xế chuyến xe: $driverInfo'
+                  : 'Tài xế giao đơn: $driverInfo',
               style: GoogleFonts.inter(
                   color: AppColors.textSecondary, fontSize: 12.5),
             ),
@@ -1894,9 +2010,11 @@ class _DriverReviewCardState extends State<_DriverReviewCard> {
             maxLines: 2,
             maxLength: 500,
             style: GoogleFonts.inter(color: AppColors.textPrimary, fontSize: 13),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Nhận xét của bạn (không bắt buộc)',
-              hintText: 'Chia sẻ trải nghiệm giao hàng...',
+              hintText: widget.isRide
+                  ? 'Chia sẻ trải nghiệm chuyến đi...'
+                  : 'Chia sẻ trải nghiệm giao hàng...',
               counterText: '',
               isDense: true,
             ),

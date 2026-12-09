@@ -2,6 +2,7 @@ const db = require('../db');
 
 const DEFAULTS = {
   commissionPercent: 20,
+  rideCommissionPercent: 20,
   includedWeightKg: 2,
   feePerKg: 5000,
   volumeDivisor: 6000,
@@ -35,6 +36,7 @@ async function getPricingSettings({ bypassCache = false } = {}) {
        FROM system_settings
        WHERE setting_key IN (
          'platform_fee_percentage',
+         'ride_platform_fee_percentage',
          'default_included_weight_kg',
          'default_fee_per_kg',
          'default_volume_divisor'
@@ -47,6 +49,7 @@ async function getPricingSettings({ bypassCache = false } = {}) {
     };
     const settings = {
       commissionPercent: Math.min(80, parseNum(map.platform_fee_percentage, DEFAULTS.commissionPercent)),
+      rideCommissionPercent: Math.min(80, parseNum(map.ride_platform_fee_percentage, DEFAULTS.rideCommissionPercent)),
       includedWeightKg: parseNum(map.default_included_weight_kg, DEFAULTS.includedWeightKg),
       feePerKg: parseNum(map.default_fee_per_kg, DEFAULTS.feePerKg),
       volumeDivisor: parseNum(map.default_volume_divisor, DEFAULTS.volumeDivisor),
@@ -61,6 +64,7 @@ async function getPricingSettings({ bypassCache = false } = {}) {
 
 async function updatePricingSettings({
   commissionPercent,
+  rideCommissionPercent,
   includedWeightKg,
   feePerKg,
   volumeDivisor,
@@ -68,12 +72,16 @@ async function updatePricingSettings({
 }) {
   await ensureSettingsTable();
   const entries = [
-    ['platform_fee_percentage', String(commissionPercent), 'string', 'Tỉ lệ chiết khấu nền tảng (%)'],
+    ['platform_fee_percentage', String(commissionPercent), 'string', 'Tỉ lệ chiết khấu giao hàng (%)'],
     ['default_included_weight_kg', String(includedWeightKg), 'string', 'Khối lượng miễn phí mặc định (kg)'],
     ['default_fee_per_kg', String(feePerKg), 'string', 'Phí vượt mỗi kg (VNĐ)'],
     ['default_volume_divisor', String(volumeDivisor), 'string', 'Hệ số quy đổi thể tích (cm³/kg)'],
   ];
+  if (rideCommissionPercent !== undefined) {
+    entries.push(['ride_platform_fee_percentage', String(rideCommissionPercent), 'string', 'Phí sàn đặt xe (%)']);
+  }
   let c;
+  let updatedServices = 0;
   try {
     c = await db.getConnection();
     await c.beginTransaction();
@@ -85,7 +93,6 @@ async function updatePricingSettings({
         [key, value, type, desc],
       );
     }
-    let updatedServices = 0;
     if (applyToAllServices) {
       const [result] = await c.execute(
         `UPDATE service_pricing
@@ -98,15 +105,14 @@ async function updatePricingSettings({
       updatedServices = result.affectedRows || 0;
     }
     await c.commit();
-    cache = { commissionPercent, includedWeightKg, feePerKg, volumeDivisor };
-    cacheExpiresAt = Date.now() + 15000;
-    return { settings: cache, updatedServices };
   } catch (err) {
     if (c) await c.rollback();
     throw err;
   } finally {
     if (c) c.release();
   }
+  cache = null;
+  return { settings: await getPricingSettings({ bypassCache: true }), updatedServices };
 }
 
 module.exports = { getPricingSettings, updatePricingSettings };

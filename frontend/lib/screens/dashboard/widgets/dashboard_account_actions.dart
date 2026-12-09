@@ -140,6 +140,9 @@ class _AccountActionsState extends State<_AccountActions> {
       final commissionCtrl = TextEditingController(
         text: '${current['commissionPercent'] ?? 20}',
       );
+      final rideCommissionCtrl = TextEditingController(
+        text: '${current['rideCommissionPercent'] ?? 20}',
+      );
       final includedWeightCtrl = TextEditingController(
         text: '${current['includedWeightKg'] ?? 2}',
       );
@@ -181,8 +184,19 @@ class _AccountActionsState extends State<_AccountActions> {
                             decimal: true),
                         onChanged: (_) => setDialogState(() {}),
                         decoration: const InputDecoration(
-                          labelText: 'Chiết khấu nền tảng (%)',
+                          labelText: 'Chiết khấu giao hàng (%)',
                           helperText: 'VD: 20 nghĩa là tài xế nhận 80% cước phí',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: rideCommissionCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Chiết khấu chở khách (%)',
+                          helperText: 'Phần nền tảng thu trên cước chuyến xe, từ 0 đến 80%',
+                          helperMaxLines: 2,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -261,12 +275,18 @@ class _AccountActionsState extends State<_AccountActions> {
                       ? null
                       : () async {
                           final cVal = double.tryParse(commissionCtrl.text);
+                          final rideVal = double.tryParse(
+                              rideCommissionCtrl.text.replaceAll(',', '.'));
                           final wVal = double.tryParse(includedWeightCtrl.text);
                           final fVal = double.tryParse(feePerKgCtrl.text);
                           final dVal = double.tryParse(divisorCtrl.text);
                           if (cVal == null ||
                               cVal < 0 ||
                               cVal > 80 ||
+                              rideVal == null ||
+                              !rideVal.isFinite ||
+                              rideVal < 0 ||
+                              rideVal > 80 ||
                               wVal == null ||
                               wVal < 0 ||
                               fVal == null ||
@@ -284,6 +304,7 @@ class _AccountActionsState extends State<_AccountActions> {
                           try {
                             final res = await _auth.updateAdminPricingSettings(
                               commissionPercent: cVal,
+                              rideCommissionPercent: rideVal,
                               includedWeightKg: wVal,
                               feePerKg: fVal,
                               volumeDivisor: dVal,
@@ -316,6 +337,7 @@ class _AccountActionsState extends State<_AccountActions> {
         ),
       );
       commissionCtrl.dispose();
+      rideCommissionCtrl.dispose();
       includedWeightCtrl.dispose();
       feePerKgCtrl.dispose();
       divisorCtrl.dispose();

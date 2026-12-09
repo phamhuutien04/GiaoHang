@@ -240,17 +240,18 @@ router.post('/', requireAuth, async (req, res, next) => {
           [orderId, description.slice(0, 255), Number.isFinite(weight) ? weight : null]
         );
       }
+      const isRide = /^\[đặt xe|^đặt xe|chuyến xe di chuyển|chuyến đi hành khách/i.test(description);
       await db.execute(
         `INSERT INTO order_status_transitions
           (order_id, from_status, to_status, changed_by, changed_by_role, reason, created_at)
-         VALUES (?, NULL, 'pending_assignment', ?, 'customer', 'Đơn hàng được tạo', NOW())`,
-        [orderId, req.auth.sub]
+         VALUES (?, NULL, 'pending_assignment', ?, 'customer', ?, NOW())`,
+        [orderId, req.auth.sub, isRide ? 'Đặt chuyến xe thành công' : 'Đơn hàng được tạo']
       );
 
       const matchedDriver = quoteId ? await DriverMatchingService.proposeNearestDriver(orderId) : null;
 
       return res.status(201).json({
-        message: 'Đơn hàng được tạo thành công',
+        message: isRide ? 'Đặt chuyến xe thành công' : 'Đơn hàng được tạo thành công',
         order: {
           id: orderId,
           order_number: orderNumber,
@@ -406,6 +407,7 @@ router.get('/', requireAuth, async (req, res, next) => {
               CAST(COALESCE(o.total_price, o.delivery_fee, 0) AS DOUBLE) AS total_price,
               o.pickup_contact_name, o.pickup_address,
               o.delivery_contact_name, o.delivery_address,
+              o.package_description,
               o.pickup_latitude, o.pickup_longitude,
               o.delivery_latitude, o.delivery_longitude,
               u.full_name AS driver_name, dp.vehicle_plate AS driver_plate,
@@ -549,6 +551,7 @@ router.get('/search/:query', requireAuth, async (req, res, next) => {
               CAST(COALESCE(total_price, delivery_fee, 0) AS DOUBLE) AS total_price,
               pickup_contact_name, pickup_address,
               delivery_contact_name, delivery_address,
+              package_description,
               pickup_latitude, pickup_longitude,
               delivery_latitude, delivery_longitude,
               created_at, created_at AS updated_at

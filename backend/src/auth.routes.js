@@ -7,9 +7,13 @@ const rateLimit = require('express-rate-limit');
 const db = require('./db');
 const { requireAuth } = require('./middleware/require-auth');
 
+const totp = require('./services/admin-totp');
+const { requireAdmin } = require('./middleware/authorize');
+
 const router = express.Router();
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false, message: { message: 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.' } });
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const passwordRegex = /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,72}$/;
 const scrypt = (password, salt, options = {}) => new Promise((resolve, reject) => {
   crypto.scrypt(password, salt, options.keyLength || 32, { N: options.N || 16384, r: options.r || 8, p: options.p || 1 }, (err, key) => err ? reject(err) : resolve(key));
 });
@@ -100,7 +104,30 @@ router.post('/register', async (req, res, next) => {
   }
 });
 
+const mfaChallengeAudience = 'shipmatch-admin-mfa';
+
+function mfaState(user, factor) {
+  return crypto.createHmac('sha256', process.env.JWT_SECRET)
+    .update(JSON.stringify([user.password_hash, factor.secret_encrypted, factor.last_counter]))
+    .digest('base64url');
+}
+
+function createMfaChallenge(user, factor) {
+  return jwt.sign({ state: mfaState(user, factor) }, process.env.JWT_SECRET, {
+    algorithm: 'HS256',
+    issuer: 'shipmatch-api',
+    audience: mfaChallengeAudience,
+    subject: String(user.id),
+    expiresIn: '5m',
+  });
+}
+
+function invalidMfaChallenge() {
+  return { status: 401, code: 'MFA_EXPIRED', message: 'Bước xác thực đã hết hiệu lực. Vui lòng đăng nhập lại.' };
+}
+
 router.post('/login', authLimiter, async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
   try {
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body.password === 'string' ? req.body.password : '';
@@ -117,10 +144,160 @@ router.post('/login', authLimiter, async (req, res, next) => {
       return res.status(401).json({ message: 'Email hoặc mật khẩu không chính xác.' });
     }
     if (user.status !== 'active') return res.status(403).json({ message: 'Tài khoản đã bị vô hiệu hóa.' });
+    if (user.role === 'admin') {
+      const result = await totp.withAdminLock(user.id, async (connection, current, factor) => {
+        if (current.password_hash !== user.password_hash) return { status: 401, message: 'Mật khẩu đã thay đổi. Vui lòng đăng nhập lại.' };
+        if (factor?.secret_encrypted) {
+          return { requiresOtp: true, challenge: createMfaChallenge(current, factor) };
+        }
+        return await issueToken(current, connection);
+      });
+      if (result.status) return res.status(result.status).json({ message: result.message, code: result.code });
+      return res.json(result);
+    }
     return res.json(await issueToken(user));
   } catch (error) {
     return next(error);
   }
+});
+
+router.post('/login/2fa', authLimiter, async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const { challenge, otpCode } = req.body ?? {};
+  let claims;
+  try {
+    if (typeof challenge !== 'string' || challenge.length > 2048) throw new Error('Invalid challenge');
+    claims = jwt.verify(challenge, process.env.JWT_SECRET, {
+      algorithms: ['HS256'], issuer: 'shipmatch-api', audience: mfaChallengeAudience,
+    });
+    if (typeof claims.sub !== 'string' || !/^\d+$/.test(claims.sub)) throw new Error('Invalid challenge subject');
+  } catch {
+    const result = invalidMfaChallenge();
+    return res.status(result.status).json({ code: result.code, message: result.message });
+  }
+
+  try {
+    const result = await totp.withAdminLock(claims.sub, async (connection, user, factor) => {
+      if (!factor?.secret_encrypted || mfaState(user, factor) !== claims.state) return invalidMfaChallenge();
+      const counter = totp.verifyCode(totp.decrypt(factor.secret_encrypted, user.id), otpCode, factor.last_counter);
+      if (counter == null) {
+        return { status: 401, code: 'MFA_INVALID', message: 'Mã xác thực sai, đã dùng hoặc đã hết hạn.' };
+      }
+      await connection.execute('UPDATE admin_totp SET last_counter=? WHERE user_id=?', [counter, user.id]);
+      return issueToken(user, connection);
+    });
+    if (result.status) return res.status(result.status).json({ code: result.code, message: result.message });
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+const mfaLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 15, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: req => req.auth.sub,
+  message: { message: 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.' },
+});
+
+router.get('/2fa', requireAuth, requireAdmin, async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const [[row]] = await db.execute('SELECT secret_encrypted IS NOT NULL AS enabled FROM admin_totp WHERE user_id=?', [req.auth.sub]);
+    return res.json({ enabled: Boolean(row?.enabled) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+function mfaChange(operation) {
+  return async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const result = await totp.withAdminLock(req.auth.sub, (connection, user, factor) =>
+        operation(req, connection, user, factor));
+      return res.status(result.status ?? 200).json(result);
+    } catch (error) {
+      return next(error);
+    }
+  };
+}
+
+async function passwordMatches(password, user) {
+  return typeof password === 'string' && password.length > 0 && password.length <= 72 &&
+    await verifyPassword(password, user.password_hash);
+}
+
+function revokeOtherSessions(connection, auth) {
+  return connection.execute(
+    'UPDATE auth_sessions SET revoked_at=NOW() WHERE user_id=? AND token_id<>? AND revoked_at IS NULL',
+    [auth.sub, auth.jti],
+  );
+}
+
+router.post('/2fa/setup', requireAuth, requireAdmin, mfaLimiter, mfaChange(async (req, connection, user, factor) => {
+  if (factor?.secret_encrypted) return { status: 409, message: 'Xác thực hai bước đã bật.' };
+  if (!(await passwordMatches(req.body?.password, user))) return { status: 400, message: 'Mật khẩu không chính xác.' };
+  const secret = totp.newSecret();
+  const setup = totp.provisioning(secret, user.email);
+  const encrypted = totp.encrypt(secret, user.id);
+  await connection.execute(
+    `INSERT INTO admin_totp (user_id, pending_encrypted, pending_session_id, pending_expires_at)
+     VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE))
+     ON DUPLICATE KEY UPDATE pending_encrypted=VALUES(pending_encrypted),
+       pending_session_id=VALUES(pending_session_id), pending_expires_at=VALUES(pending_expires_at)`,
+    [user.id, encrypted, req.auth.jti],
+  );
+  return setup;
+}));
+
+router.post('/2fa/enable', requireAuth, requireAdmin, mfaLimiter, mfaChange(async (req, connection, user, factor) => {
+  if (factor?.secret_encrypted) return { status: 409, message: 'Xác thực hai bước đã bật.' };
+  if (!factor?.pending_encrypted || !factor.pending_valid || factor.pending_session_id !== req.auth.jti) {
+    return { status: 409, message: 'Thiết lập đã hết hạn. Hãy tạo lại mã QR.' };
+  }
+  const counter = totp.verifyCode(totp.decrypt(factor.pending_encrypted, user.id), req.body?.otpCode);
+  if (counter == null) return { status: 400, message: 'Mã xác thực không hợp lệ hoặc đã hết hạn.' };
+  await connection.execute(
+    `UPDATE admin_totp SET secret_encrypted=pending_encrypted, last_counter=?,
+     pending_encrypted=NULL, pending_session_id=NULL, pending_expires_at=NULL WHERE user_id=?`,
+    [counter, user.id],
+  );
+  await revokeOtherSessions(connection, req.auth);
+  return { enabled: true };
+}));
+
+router.post('/2fa/disable', requireAuth, requireAdmin, mfaLimiter, mfaChange(async (req, connection, user, factor) => {
+  if (!factor?.secret_encrypted) return { status: 409, message: 'Xác thực hai bước chưa bật.' };
+  if (!(await passwordMatches(req.body?.password, user))) return { status: 400, message: 'Mật khẩu không chính xác.' };
+  const counter = totp.verifyCode(totp.decrypt(factor.secret_encrypted, user.id), req.body?.otpCode, factor.last_counter);
+  if (counter == null) return { status: 400, message: 'Mã xác thực sai, đã dùng hoặc đã hết hạn.' };
+  await connection.execute('DELETE FROM admin_totp WHERE user_id=?', [user.id]);
+  await revokeOtherSessions(connection, req.auth);
+  return { enabled: false };
+}));
+
+const changeAdminPassword = mfaChange(async (req, connection, user, factor) => {
+  const { currentPassword, newPassword, otpCode } = req.body ?? {};
+  if (typeof newPassword !== 'string' || !passwordRegex.test(newPassword)) {
+    return { status: 400, message: 'Mật khẩu mới cần 8–72 ký tự, gồm chữ hoa, chữ thường, số và ký tự trong @$!%*?&.' };
+  }
+  if (!(await passwordMatches(currentPassword, user))) {
+    return { status: 400, message: 'Mật khẩu hiện tại không chính xác.' };
+  }
+  if (await passwordMatches(newPassword, user)) {
+    return { status: 400, message: 'Hãy chọn mật khẩu khác mật khẩu hiện tại.' };
+  }
+  if (factor?.secret_encrypted) {
+    const counter = totp.verifyCode(totp.decrypt(factor.secret_encrypted, user.id), otpCode, factor.last_counter);
+    if (counter == null) return { status: 400, message: 'Mã xác thực sai, đã dùng hoặc đã hết hạn.' };
+    await connection.execute('UPDATE admin_totp SET last_counter=? WHERE user_id=?', [counter, user.id]);
+  } else if (factor?.pending_encrypted) {
+    await connection.execute('DELETE FROM admin_totp WHERE user_id=?', [user.id]);
+  }
+  await connection.execute('UPDATE users SET password_hash=?, updated_at=NOW() WHERE id=?',
+    [await hashPassword(newPassword), user.id]);
+  await connection.execute('DELETE FROM password_resets WHERE user_id=?', [user.id]);
+  await revokeOtherSessions(connection, req.auth);
+  return { message: 'Đã đổi mật khẩu. Các phiên đăng nhập khác đã được đăng xuất.' };
 });
 
 // Users may edit their own contact/address fields. Role, status and email are intentionally immutable here.
@@ -178,7 +355,11 @@ router.patch('/profile', requireAuth, async (req, res, next) => {
 });
 
 // Change password - requires current password verification
-router.post('/change-password', requireAuth, authLimiter, async (req, res, next) => {
+router.post('/change-password', requireAuth, (req, res, next) => {
+  const limiter = req.auth.role === 'admin' ? mfaLimiter : authLimiter;
+  return limiter(req, res, next);
+}, async (req, res, next) => {
+  if (req.auth.role === 'admin') return changeAdminPassword(req, res, next);
   try {
     const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
     const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
@@ -189,7 +370,6 @@ router.post('/change-password', requireAuth, authLimiter, async (req, res, next)
     }
     
     // Password strength check: must have uppercase, lowercase, digit, special char
-    const passwordRegex = /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,72}$/;
     if (!passwordRegex.test(newPassword)) {
       return res.status(400).json({ 
         message: 'Mật khẩu mới phải chứa chữ hoa, chữ thường, chữ số và ký tự đặc biệt.' 
@@ -282,7 +462,6 @@ router.post('/reset-password', authLimiter, async (req, res, next) => {
     }
 
     // Password strength check
-    const passwordRegex = /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,72}$/;
     if (!passwordRegex.test(newPassword)) {
       return res.status(400).json({ 
         message: 'Mật khẩu mới phải chứa chữ hoa, chữ thường, chữ số và ký tự đặc biệt.' 
@@ -316,13 +495,20 @@ router.post('/reset-password', authLimiter, async (req, res, next) => {
       );
 
       // Delete used reset token
-      await connection.execute(
-        'DELETE FROM password_resets WHERE user_id = ?',
-        [resetRows[0].user_id]
+      const [consumed] = await connection.execute(
+        'DELETE FROM password_resets WHERE user_id = ? AND token_hash = ? AND expires_at > NOW()',
+        [resetRows[0].user_id, resetTokenHash]
       );
+      if (!consumed.affectedRows) {
+        await connection.rollback();
+        return res.status(400).json({ message: 'Token không hợp lệ hoặc đã hết hạn.' });
+      }
       await connection.execute('UPDATE auth_sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL', [resetRows[0].user_id]);
 
       await connection.commit();
+    } catch (error) {
+      if (connection) await connection.rollback();
+      throw error;
     } finally {
       if (connection) connection.release();
     }
