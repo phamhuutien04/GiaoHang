@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'screens/auth_gate.dart';
+import 'screens/auth/auth_gate.dart';
 import 'theme/app_theme.dart';
 
 void main() {
