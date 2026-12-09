@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/auth_service.dart';
 import '../../services/browser_location.dart';
+import '../../services/route_distance.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/delivery_route_map.dart';
 import '../admin/admin_workspace.dart';
 import '../auth/login_screen.dart';
 import '../orders/orders_screen.dart';
@@ -11,6 +13,7 @@ import '../orders/order_create_screen.dart';
 import '../wallet/wallet_screen.dart';
 
 part 'widgets/dashboard_driver_orders.dart';
+part 'widgets/dashboard_driver_map.dart';
 part 'widgets/dashboard_navigation.dart';
 part 'widgets/dashboard_home.dart';
 part 'widgets/dashboard_quote.dart';
@@ -62,6 +65,8 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   int _selected = 0;
+  int? _mapTripId;
+  bool _shipperMenuExpanded = true;
   late final Map<String, dynamic> _user = widget.user;
   Future<Map<String, dynamic>>? _profileFuture;
   final _auth = AuthService();
@@ -71,16 +76,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ? _user['fullName'] as String
       : 'Bạn';
 
-  void _openProfile() {
+  void _selectTab(int index) {
     setState(() {
-      _selected = 2;
-      _profileFuture = _auth.currentUser();
+      _selected = index;
+      if (index == 3) _profileFuture = _auth.currentUser();
     });
   }
 
-  void _openOrders() {
+  void _openProfile() => _selectTab(3);
+
+  void _openOrders() => _selectTab(1);
+
+  void _openTripMap(int id) {
     setState(() {
-      _selected = 1;
+      _mapTripId = id;
+      _selected = _shipperMapTab;
     });
   }
 
@@ -112,9 +122,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
               onOpenOrders: _openOrders,
             ),
           1 => _isDriver
-              ? const _DriverOrdersView()
+              ? _DriverOrdersView(onOpenMap: _openTripMap)
               : const OrdersScreen(embedded: true),
           2 => const WalletScreen(),
+          _shipperMapTab when _isDriver => _DriverMapView(
+              key: ValueKey(_mapTripId),
+              initialTripId: _mapTripId,
+              onOpenOrders: _openOrders,
+            ),
           _ => _ProfileView(
               future: _profileFuture ??= _auth.currentUser(),
               onRefresh: () =>
@@ -123,49 +138,85 @@ class _DashboardScreenState extends State<DashboardScreen> {
         };
 
         return Scaffold(
+          drawer: _isDriver && !wide
+              ? Drawer(
+                  width: _shipperMenuWidth,
+                  child: SafeArea(
+                    child: Builder(builder: (drawerContext) {
+                      void closeMenu() =>
+                          Scaffold.of(drawerContext).closeDrawer();
+                      return _ShipperTabRail(
+                        selected: _selected,
+                        extended: true,
+                        onToggle: closeMenu,
+                        onSelect: (index) {
+                          closeMenu();
+                          _selectTab(index);
+                        },
+                      );
+                    }),
+                  ),
+                )
+              : null,
           body: Container(
-            decoration:
-                const BoxDecoration(gradient: AppGradients.background),
+            decoration: const BoxDecoration(gradient: AppGradients.background),
             child: SafeArea(
               child: Row(
                 children: [
-                  if (wide)
+                  if (_isDriver && wide)
+                    _ShipperTabRail(
+                      selected: _selected,
+                      extended: _shipperMenuExpanded,
+                      onToggle: () => setState(
+                          () => _shipperMenuExpanded = !_shipperMenuExpanded),
+                      onSelect: _selectTab,
+                    )
+                  else if (wide)
                     _DesktopSidebar(
                       selected: _selected,
                       name: _name,
                       isDriver: _isDriver,
-                      onSelect: (value) {
-                        setState(() {
-                          _selected = value;
-                          if (value == 2)
-                            _profileFuture = _auth.currentUser();
-                        });
-                      },
+                      onSelect: _selectTab,
                       onLogout: _logout,
                     ),
                   Expanded(
                     child: Column(
                       children: [
-                        _TopBar(
-                          name: _name,
-                          showMenu: !wide,
-                          onProfile: _openProfile,
-                          onLogout: _logout,
-                        ),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            padding: EdgeInsets.fromLTRB(
-                              wide ? 32 : 18,
-                              20,
-                              wide ? 32 : 18,
-                              32,
-                            ),
-                            child: ConstrainedBox(
-                              constraints:
-                                  const BoxConstraints(maxWidth: 1140),
-                              child: page,
-                            ),
+                        if (_isDriver && !wide)
+                          Builder(
+                              builder: (headerContext) => _CompactShipperHeader(
+                                    selected: _selected,
+                                    onOpenMenu: () =>
+                                        Scaffold.of(headerContext).openDrawer(),
+                                    onLogout: _logout,
+                                  ))
+                        else
+                          _TopBar(
+                            name: _name,
+                            showMenu: !wide,
+                            onProfile: _openProfile,
+                            onLogout: _logout,
                           ),
+                        Expanded(
+                          child: _selected == 2 ||
+                                  (_isDriver && _selected == _shipperMapTab)
+                              ? page
+                              : SingleChildScrollView(
+                                  padding: EdgeInsets.fromLTRB(
+                                    wide ? 32 : 18,
+                                    20,
+                                    wide ? 32 : 18,
+                                    32,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.topCenter,
+                                    child: ConstrainedBox(
+                                      constraints:
+                                          const BoxConstraints(maxWidth: 1140),
+                                      child: page,
+                                    ),
+                                  ),
+                                ),
                         ),
                       ],
                     ),
@@ -174,18 +225,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
           ),
-          bottomNavigationBar: wide
+          bottomNavigationBar: wide || _isDriver
               ? null
               : NavigationBar(
                   selectedIndex: _selected,
-                  onDestinationSelected: (value) {
-                    setState(() {
-                      _selected = value;
-                      if (value == 3) _profileFuture = _auth.currentUser();
-                    });
-                  },
-                  destinations: [
-                    const NavigationDestination(
+                  onDestinationSelected: _selectTab,
+                  destinations: const [
+                    NavigationDestination(
                       icon: Icon(Icons.space_dashboard_outlined),
                       selectedIcon: Icon(Icons.space_dashboard_rounded),
                       label: 'Tổng quan',
@@ -193,14 +239,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     NavigationDestination(
                       icon: Icon(Icons.local_shipping_outlined),
                       selectedIcon: Icon(Icons.local_shipping_rounded),
-                      label: _isDriver ? 'Chuyến xe' : 'Đơn hàng',
+                      label: 'Đơn hàng',
                     ),
-                    const NavigationDestination(
+                    NavigationDestination(
                       icon: Icon(Icons.account_balance_wallet_outlined),
                       selectedIcon: Icon(Icons.account_balance_wallet),
                       label: 'Ví',
                     ),
-                    const NavigationDestination(
+                    NavigationDestination(
                       icon: Icon(Icons.person_outline_rounded),
                       selectedIcon: Icon(Icons.person_rounded),
                       label: 'Hồ sơ',

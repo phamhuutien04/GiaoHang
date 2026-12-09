@@ -7,6 +7,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/delivery_route_map.dart';
 import '../../widgets/driver_search_map.dart';
+import 'order_address_picker.dart';
 
 class CreateOrderScreen extends StatefulWidget {
   const CreateOrderScreen({super.key, this.initialCategory = 'delivery'});
@@ -19,19 +20,12 @@ class CreateOrderScreen extends StatefulWidget {
 class _CreateOrderScreenState extends State<CreateOrderScreen> {
   final _auth = AuthService();
 
-  String selectedCity = 'Bình Dương';
   String selectedService = 'standard';
-  String? selectedPickupDistrict;
-  String? selectedPickupWard;
-  String? selectedDeliveryDistrict;
-  String? selectedDeliveryWard;
 
   final pickupNameCtrl = TextEditingController();
   final pickupAddrCtrl = TextEditingController();
-  final pickupHouseNumberCtrl = TextEditingController();
   final deliveryNameCtrl = TextEditingController();
   final deliveryAddrCtrl = TextEditingController();
-  final deliveryHouseNumberCtrl = TextEditingController();
   final descCtrl = TextEditingController();
   final weightCtrl = TextEditingController(text: '1.0');
   final lengthCtrl = TextEditingController(text: '20');
@@ -39,8 +33,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   final heightCtrl = TextEditingController(text: '10');
   final discountCtrl = TextEditingController();
 
-  List<dynamic> _addresses = [];
+  List<Map<String, dynamic>> _addresses = [];
   int? _pickupAddressId;
+  int? _deliveryAddressId;
   Map<String, dynamic>? quote;
   ({int minimum, int maximum})? _estimate;
   bool _isEstimating = false;
@@ -91,10 +86,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     for (final c in [
       pickupNameCtrl,
       pickupAddrCtrl,
-      pickupHouseNumberCtrl,
       deliveryNameCtrl,
       deliveryAddrCtrl,
-      deliveryHouseNumberCtrl,
       descCtrl,
       weightCtrl,
       lengthCtrl,
@@ -109,99 +102,138 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     super.dispose();
   }
 
-  // Danh sách quận/huyện và phường/xã Bình Dương
-  final _binhDuongDistricts = {
-    'Thủ Dầu Một': [
-      'Phú Hòa',
-      'Phú Thọ',
-      'Phú Lợi',
-      'Phú Cường',
-      'Phú Tân',
-      'Hiệp Thành',
-      'Chánh Mỹ',
-      'Tương Bình Hiệp',
-    ],
-    'Dĩ An': [
-      'Dĩ An',
-      'Tân Bình',
-      'Tân Đông Hiệp',
-      'Bình An',
-      'Bình Thắng',
-      'Đông Hòa',
-    ],
-    'Thuận An': [
-      'An Thạnh',
-      'Lái Thiêu',
-      'Bình Chuẩn',
-      'Thuận Giao',
-      'An Phú',
-      'Vĩnh Phú',
-    ],
-    'Bến Cát': [
-      'Mỹ Phước',
-      'Chánh Phú Hòa',
-      'An Điền',
-      'An Tây',
-    ],
-    'Tân Uyên': [
-      'Uyên Hưng',
-      'Tân Phước Khánh',
-      'Vĩnh Tân',
-      'Hiệp Thành',
-    ],
-  };
+  String _savedAddressText(Map<String, dynamic> address) => [
+        address['addressLine'],
+        address['ward'],
+        address['district'],
+        address['city'],
+      ]
+          .whereType<String>()
+          .map((part) => part.trim())
+          .where((part) => part.isNotEmpty)
+          .join(', ');
 
-  void _updatePickupAddress() {
-    _pickupSelectionVersion++;
-    // Once the user edits any manual address field, the saved-address ID no
-    // longer represents what is shown on screen. Use the manual address and
-    // coordinates for quoting instead of validating the stale saved record.
-    _pickupAddressId = null;
-    pickupCoordinates.clear();
-    quote = null;
-    final parts = <String>[];
-    if (pickupHouseNumberCtrl.text.trim().isNotEmpty) {
-      parts.add(pickupHouseNumberCtrl.text.trim());
-    }
-    if (selectedPickupWard != null) parts.add('Phường $selectedPickupWard');
-    if (selectedPickupDistrict != null) parts.add(selectedPickupDistrict!);
-    parts.add(selectedCity);
-    
-    pickupAddrCtrl.text = parts.join(', ');
+  void _addressEdited({required bool pickup}) {
+    setState(() {
+      if (pickup) {
+        _pickupSelectionVersion++;
+        _pickupAddressId = null;
+        pickupCoordinates.clear();
+      } else {
+        _deliveryAddressId = null;
+        deliveryCoordinates.clear();
+      }
+      quote = null;
+      errorMessage = null;
+    });
   }
 
-  void _updateDeliveryAddress() {
-    deliveryCoordinates.clear();
-    quote = null;
-    final parts = <String>[];
-    if (deliveryHouseNumberCtrl.text.trim().isNotEmpty) {
-      parts.add(deliveryHouseNumberCtrl.text.trim());
+  void _applySavedAddress(Map<String, dynamic> address,
+      {required bool pickup}) {
+    final id = (address['id'] as num).toInt();
+    final point =
+        _coordinates('${address['latitude']}, ${address['longitude']}');
+    final coordinateValue =
+        point == null ? '' : '${point.latitude}, ${point.longitude}';
+    if (pickup) {
+      _pickupSelectionVersion++;
+      _pickupAddressId = id;
+      pickupNameCtrl.text = (address['contactName'] ?? '').toString();
+      pickupAddrCtrl.text = _savedAddressText(address);
+      pickupCoordinates.text = coordinateValue;
+    } else {
+      _deliveryAddressId = id;
+      deliveryNameCtrl.text = (address['contactName'] ?? '').toString();
+      deliveryAddrCtrl.text = _savedAddressText(address);
+      deliveryCoordinates.text = coordinateValue;
     }
-    if (selectedDeliveryWard != null) parts.add('Phường $selectedDeliveryWard');
-    if (selectedDeliveryDistrict != null) parts.add(selectedDeliveryDistrict!);
-    parts.add(selectedCity);
-    
-    deliveryAddrCtrl.text = parts.join(', ');
+    quote = null;
+    errorMessage = null;
   }
+
+  Widget _savedAddressField({required bool pickup}) {
+    final selected = pickup ? _pickupAddressId : _deliveryAddressId;
+    return DropdownButtonFormField<int>(
+      key: ValueKey((pickup, selected)),
+      initialValue: selected,
+      isExpanded: true,
+      dropdownColor: AppColors.surfaceElevated,
+      decoration: InputDecoration(
+        labelText:
+            pickup ? 'Chọn địa chỉ lấy đã lưu' : 'Chọn địa chỉ giao đã lưu',
+        prefixIcon: const Icon(Icons.bookmark_border),
+      ),
+      items: [
+        for (final address in _addresses)
+          DropdownMenuItem(
+            value: (address['id'] as num).toInt(),
+            child: Text(
+              '${address['label'] ?? 'Địa chỉ'} · ${_savedAddressText(address)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: (id) {
+        if (id == null) return;
+        final address = _addresses
+            .firstWhere((address) => (address['id'] as num).toInt() == id);
+        setState(() => _applySavedAddress(address, pickup: pickup));
+      },
+    );
+  }
+
+  Future<void> _pickAddress({required bool pickup}) async {
+    final controller = pickup ? pickupAddrCtrl : deliveryAddrCtrl;
+    if (pickup) _pickupSelectionVersion++;
+    final address = await showDialog<OrderAddress>(
+      context: context,
+      builder: (_) => OrderAddressPicker(
+        title: pickup ? 'Chọn địa chỉ lấy hàng' : 'Chọn địa chỉ giao hàng',
+        initialStreet: controller.text.split(',').first.trim(),
+      ),
+    );
+    if (!mounted || address == null) return;
+    controller.text = address.fullAddress;
+    _addressEdited(pickup: pickup);
+  }
+
+  Widget _addressField({required bool pickup}) => TextFormField(
+        controller: pickup ? pickupAddrCtrl : deliveryAddrCtrl,
+        onChanged: (_) => _addressEdited(pickup: pickup),
+        maxLength: 255,
+        minLines: 1,
+        maxLines: 3,
+        decoration: InputDecoration(
+          labelText:
+              pickup ? 'Địa chỉ lấy hàng đầy đủ' : 'Địa chỉ giao hàng đầy đủ',
+          hintText: 'Số nhà, tên đường, phường/xã, tỉnh/thành',
+          prefixIcon: const Icon(Icons.location_on_outlined),
+          suffixIcon: IconButton(
+            tooltip: 'Chọn tỉnh/thành và phường/xã',
+            onPressed: isSubmitting ? null : () => _pickAddress(pickup: pickup),
+            icon: const Icon(Icons.list_alt_outlined, color: AppColors.accent),
+          ),
+          helperText: 'Nhập tay hoặc chọn từ danh sách khu vực',
+          helperMaxLines: 2,
+          counterText: '',
+        ),
+      );
 
   ({double latitude, double longitude})? _coordinates(String text) {
     final parts = text.split(',');
     if (parts.length != 2) return null;
     final latitude = double.tryParse(parts[0].trim());
     final longitude = double.tryParse(parts[1].trim());
-    if (latitude == null || !latitude.isFinite || latitude.abs() > 90 ||
-        longitude == null || !longitude.isFinite || longitude.abs() > 180) {
+    if (latitude == null ||
+        !latitude.isFinite ||
+        latitude.abs() > 90 ||
+        longitude == null ||
+        !longitude.isFinite ||
+        longitude.abs() > 180) {
       return null;
     }
     return (latitude: latitude, longitude: longitude);
-  }
-
-  void _setSavedPickupCoordinates(Map<String, dynamic> address) {
-    _pickupSelectionVersion++;
-    final point = _coordinates('${address['latitude']}, ${address['longitude']}');
-    pickupCoordinates.text =
-        point == null ? '' : '${point.latitude}, ${point.longitude}';
-    quote = null;
   }
 
   Widget _coordinateField(TextEditingController controller, String label) {
@@ -226,26 +258,24 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     );
   }
 
-  Future<void> _pickOnMap(TextEditingController controller, String label) async {
+  Future<void> _pickOnMap(
+      TextEditingController controller, String label) async {
     if (controller == pickupCoordinates) _pickupSelectionVersion++;
-    final point = await _showPointPicker(
-        label, selectedCity, _coordinates(controller.text));
+    final point = await _showPointPicker(label,
+        _coordinates(controller.text) ?? _coordinates(pickupCoordinates.text));
     if (!mounted || point == null) return;
     setState(() {
       if (controller == pickupCoordinates) _pickupSelectionVersion++;
-      controller.text = '${point.latitude.toStringAsFixed(6)}, ${point.longitude.toStringAsFixed(6)}';
+      controller.text =
+          '${point.latitude.toStringAsFixed(6)}, ${point.longitude.toStringAsFixed(6)}';
       quote = null;
       errorMessage = null;
     });
   }
 
   Future<MapCoordinates?> _showPointPicker(
-      String label, String city, MapCoordinates? initial) {
-    final center = initial ?? switch (city) {
-      'Hà Nội' => (latitude: 21.0285, longitude: 105.8542),
-      'TP.HCM' => (latitude: 10.7769, longitude: 106.7009),
-      _ => (latitude: 10.98, longitude: 106.70),
-    };
+      String label, MapCoordinates? initial) {
+    final center = initial ?? (latitude: 10.98, longitude: 106.70);
     return showDialog<MapCoordinates>(
       context: context,
       builder: (_) => OpenStreetPointPicker(
@@ -263,8 +293,15 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       final location = await getCurrentBrowserLocation();
       if (!mounted || selectionVersion != _pickupSelectionVersion) return;
       setState(() {
-        pickupCoordinates.text =
-            '${location['latitude']}, ${location['longitude']}';
+        final latitude = location['latitude']!.toStringAsFixed(6);
+        final longitude = location['longitude']!.toStringAsFixed(6);
+        pickupCoordinates.text = '$latitude, $longitude';
+        if (pickupAddrCtrl.text.trim().isEmpty ||
+            _pickupAddressId != null ||
+            pickupAddrCtrl.text.startsWith('Điểm lấy GPS (')) {
+          pickupAddrCtrl.text = 'Điểm lấy GPS ($latitude, $longitude)';
+        }
+        _pickupAddressId = null;
         quote = null;
         errorMessage = null;
       });
@@ -281,20 +318,21 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   Future<void> _loadAddresses() async {
     final selectionVersion = _pickupSelectionVersion;
     try {
-      final list = await _auth.addresses();
+      final list = (await _auth.addresses())
+          .whereType<Map<String, dynamic>>()
+          .where(
+            (address) =>
+                address['id'] is num && _savedAddressText(address).isNotEmpty,
+          )
+          .toList();
       if (!mounted) return;
       setState(() {
         _addresses = list;
-        if (list.isNotEmpty && selectionVersion == _pickupSelectionVersion) {
-          final first = list.first as Map<String, dynamic>;
-          _pickupAddressId = (first['id'] as num).toInt();
-          _setSavedPickupCoordinates(first);
-          pickupNameCtrl.text =
-              (first['contactName'] ?? first['label'] ?? 'Người gửi').toString();
-          pickupAddrCtrl.text =
-              '${first['addressLine'] ?? first['address_line'] ?? ''}, ${first['city'] ?? selectedCity}';
+        if (list.isNotEmpty &&
+            selectionVersion == _pickupSelectionVersion &&
+            pickupNameCtrl.text.trim().isEmpty) {
+          _applySavedAddress(list.first, pickup: true);
         }
-        // Điểm giao / điểm đến để trống để người dùng tự nhập
       });
     } catch (_) {
       // Fallback to manual entry if user has no saved addresses yet
@@ -306,14 +344,18 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     return '${s.replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ';
   }
 
-  (String, String, String, String, String, String) get _estimateInputs =>
-      (selectedCity, selectedService, weightCtrl.text, lengthCtrl.text,
-          widthCtrl.text, heightCtrl.text);
+  (String, String, String, String, String) get _estimateInputs => (
+        selectedService,
+        weightCtrl.text,
+        lengthCtrl.text,
+        widthCtrl.text,
+        heightCtrl.text
+      );
 
   Future<void> _estimatePrice() async {
     if (_isEstimating || isCalculating || isSubmitting) return;
     final inputs = _estimateInputs;
-    final (city, serviceType, weightText, length, width, height) = inputs;
+    final (serviceType, weightText, length, width, height) = inputs;
     setState(() {
       _isEstimating = true;
       _estimate = null;
@@ -321,7 +363,6 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     });
     try {
       final result = await _auth.estimateDelivery({
-        'city': city,
         'serviceType': serviceType,
         'weightKg': double.tryParse(weightText.trim()),
         'dimensions': [
@@ -332,9 +373,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       });
       if (!mounted || inputs != _estimateInputs) return;
       setState(() => _estimate = (
-        minimum: (result['minimum'] as num).round(),
-        maximum: (result['maximum'] as num).round(),
-      ));
+            minimum: (result['minimum'] as num).round(),
+            maximum: (result['maximum'] as num).round(),
+          ));
     } on AuthException catch (error) {
       if (mounted && inputs == _estimateInputs) {
         setState(() => errorMessage = error.message);
@@ -344,18 +385,23 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     }
   }
 
+  bool _validateRoute() {
+    final message = switch ((
+      pickupAddrCtrl.text.trim().isEmpty,
+      deliveryAddrCtrl.text.trim().isEmpty,
+    )) {
+      (true, _) => 'Vui lòng nhập địa chỉ lấy hàng hoặc lấy vị trí GPS.',
+      (_, true) => 'Vui lòng nhập địa chỉ giao hàng.',
+      _ => null,
+    };
+    if (message == null) return true;
+    setState(() => errorMessage = message);
+    return false;
+  }
+
   Future<void> _calculatePrice() async {
-    // Validation địa chỉ (chấp nhận saved address hoặc manual input)
-    if (pickupAddrCtrl.text.trim().isEmpty) {
-      setState(() => errorMessage = 'Vui lòng nhập địa chỉ điểm lấy hàng.');
-      return;
-    }
-    
-    if (deliveryAddrCtrl.text.trim().isEmpty) {
-      setState(() => errorMessage = 'Vui lòng nhập địa chỉ điểm giao hàng.');
-      return;
-    }
-    
+    if (!_validateRoute()) return;
+
     final weight = double.tryParse(weightCtrl.text.trim());
     if (weight == null || weight <= 0) {
       setState(() => errorMessage = 'Vui lòng nhập khối lượng hợp lệ (> 0).');
@@ -369,16 +415,15 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     if (isCalculating) return;
     final pickupAddress = pickupAddrCtrl.text.trim();
     final deliveryAddress = deliveryAddrCtrl.text.trim();
-    var pickupInput = pickupCoordinates.text;
-    var deliveryInput = deliveryCoordinates.text;
-    final city = selectedCity;
+    final pickupInput = pickupCoordinates.text;
+    final deliveryInput = deliveryCoordinates.text;
     final serviceType = selectedService;
     bool currentSelection() =>
         pickupAddress == pickupAddrCtrl.text.trim() &&
         deliveryAddress == deliveryAddrCtrl.text.trim() &&
         pickupInput == pickupCoordinates.text &&
         deliveryInput == deliveryCoordinates.text &&
-        city == selectedCity && serviceType == selectedService;
+        serviceType == selectedService;
     setState(() {
       isCalculating = true;
       quote = null;
@@ -386,10 +431,15 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     });
 
     try {
-      final pickupPoint = _coordinates(pickupInput)!;
-      final deliveryPoint = _coordinates(deliveryInput)!;      final result = await _auth.quoteDelivery({
+      final pickupPoint = _coordinates(pickupInput);
+      final deliveryPoint = _coordinates(deliveryInput);
+      if (pickupPoint == null || deliveryPoint == null) {
+        setState(() => errorMessage =
+            'Cần tọa độ của cả hai điểm để tính cước theo quãng đường.');
+        return;
+      }
+      final result = await _auth.quoteDelivery({
         'serviceType': serviceType,
-        'city': city,
         'pickup': {
           'latitude': pickupPoint.latitude,
           'longitude': pickupPoint.longitude,
@@ -411,7 +461,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       if (!mounted || !currentSelection()) return;
       setState(() => quote = result);
     } on AuthException catch (e) {
-      if (mounted && currentSelection()) setState(() => errorMessage = e.message);
+      if (mounted && currentSelection())
+        setState(() => errorMessage = e.message);
     } catch (_) {
       if (mounted) {
         setState(() => errorMessage = 'Không thể tính giá lúc này.');
@@ -422,9 +473,11 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   }
 
   Future<void> _submitOrder() async {
-    if (isSubmitting || isCalculating || _isEstimating) return;
-    final hasCoordinates = _coordinates(pickupCoordinates.text) != null &&
-        _coordinates(deliveryCoordinates.text) != null;
+    if (isSubmitting || isCalculating || _isEstimating || !_validateRoute())
+      return;
+    final pickupPoint = _coordinates(pickupCoordinates.text);
+    final deliveryPoint = _coordinates(deliveryCoordinates.text);
+    final hasCoordinates = pickupPoint != null && deliveryPoint != null;
     if (quote == null && hasCoordinates) {
       await _calculatePrice();
       if (!mounted || quote == null) return;
@@ -440,7 +493,16 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           'quoteId': quoteId
         else ...{
           'addressOnly': true,
-          'city': selectedCity,
+          if (pickupPoint != null)
+            'pickup': {
+              'latitude': pickupPoint.latitude,
+              'longitude': pickupPoint.longitude,
+            },
+          if (deliveryPoint != null)
+            'delivery': {
+              'latitude': deliveryPoint.latitude,
+              'longitude': deliveryPoint.longitude,
+            },
           'serviceType': selectedService,
         },
         'pickupName': pickupNameCtrl.text.trim(),
@@ -457,13 +519,13 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       });
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(quoteId == null
-            ? 'Đã tạo đơn. Cước chưa gồm phí theo quãng đường và mã giảm giá.'
-            : 'Đã tạo đơn giao hàng thành công!')),
+        SnackBar(
+            content: Text(quoteId == null
+                ? 'Đã tạo đơn. Cước chưa gồm phí theo quãng đường và mã giảm giá.'
+                : 'Đã tạo đơn giao hàng thành công!')),
       );
       final order = result['order'] as Map<String, dynamic>?;
       final orderId = (order?['id'] as num?)?.toInt();
-      final pickupPoint = _coordinates(pickupCoordinates.text);
       if (quoteId != null && orderId != null && pickupPoint != null) {
         await showDialog<void>(
           context: context,
@@ -552,35 +614,6 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                             children: [
                               SectionTitle('1. Tuyến đường & Địa chỉ'),
                               const SizedBox(height: 16),
-                              DropdownButtonFormField<String>(
-                                value: selectedCity,
-                                dropdownColor: AppColors.surfaceElevated,
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textPrimary, fontSize: 14),
-                                decoration: const InputDecoration(
-                                  labelText: 'Tỉnh / Thành phố',
-                                  prefixIcon: Icon(Icons.map_outlined),
-                                ),
-                                items: const [
-                                  DropdownMenuItem(
-                                      value: 'Bình Dương',
-                                      child: Text('Bình Dương')),
-                                  DropdownMenuItem(
-                                      value: 'TP.HCM', child: Text('TP.HCM')),
-                                  DropdownMenuItem(
-                                      value: 'Hà Nội', child: Text('Hà Nội')),
-                                ],
-                                onChanged: (value) {
-                                  if (value == null || value == selectedCity) return;
-                                  setState(() {
-                                    selectedCity = value;
-                                    _estimate = null;
-                                    _updatePickupAddress();
-                                    _updateDeliveryAddress();
-                                  });
-                                },
-                              ),
-                              const SizedBox(height: 16),
                               Text(
                                 _pickupLabel,
                                 style: GoogleFonts.inter(
@@ -592,40 +625,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                               ),
                               if (_addresses.isNotEmpty) ...[
                                 const SizedBox(height: 10),
-                                DropdownButtonFormField<int>(
-                                  value: _pickupAddressId,
-                                  dropdownColor: AppColors.surfaceElevated,
-                                  style: GoogleFonts.inter(
-                                      color: AppColors.textPrimary,
-                                      fontSize: 13),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Chọn nhanh điểm lấy hàng',
-                                    prefixIcon:
-                                        Icon(Icons.storefront_outlined),
-                                  ),
-                                  items: _addresses.map((raw) {
-                                    final a = raw as Map<String, dynamic>;
-                                    return DropdownMenuItem<int>(
-                                      value: (a['id'] as num).toInt(),
-                                      child: Text(
-                                          '${a['label'] ?? 'Địa chỉ'} · ${a['addressLine'] ?? a['address_line'] ?? ''}'),
-                                    );
-                                  }).toList(),
-                                  onChanged: (id) {
-                                    setState(() => _pickupAddressId = id);
-                                    final found = _addresses.firstWhere(
-                                        (e) => (e['id'] as num).toInt() == id,
-                                        orElse: () => null);
-                                    if (found != null) {
-                                      _setSavedPickupCoordinates(found as Map<String, dynamic>);
-                                      pickupNameCtrl.text =
-                                          (found['contactName'] ?? 'Người gửi')
-                                              .toString();
-                                      pickupAddrCtrl.text =
-                                          '${found['addressLine'] ?? found['address_line'] ?? ''}, ${found['city'] ?? selectedCity}';
-                                    }
-                                  },
-                                ),
+                                _savedAddressField(pickup: true),
                               ],
                               const SizedBox(height: 10),
                               TextFormField(
@@ -639,87 +639,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              DropdownButtonFormField<String>(
-                                value: selectedPickupDistrict,
-                                dropdownColor: AppColors.surfaceElevated,
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textPrimary, fontSize: 14),
-                                decoration: const InputDecoration(
-                                  labelText: 'Quận / Huyện / Thành phố *',
-                                  prefixIcon: Icon(Icons.location_city_outlined),
-                                ),
-                                items: _binhDuongDistricts.keys.map((district) {
-                                  return DropdownMenuItem(
-                                    value: district,
-                                    child: Text(district),
-                                  );
-                                }).toList(),
-                                onChanged: (value) {
-                                  setState(() {
-                                    selectedPickupDistrict = value;
-                                    selectedPickupWard = null;
-                                    _updatePickupAddress();
-                                  });
-                                },
-                              ),
-                              if (selectedPickupDistrict != null) ...[
-                                const SizedBox(height: 10),
-                                DropdownButtonFormField<String>(
-                                  value: selectedPickupWard,
-                                  dropdownColor: AppColors.surfaceElevated,
-                                  style: GoogleFonts.inter(
-                                      color: AppColors.textPrimary, fontSize: 14),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Phường / Xã *',
-                                    prefixIcon: Icon(Icons.maps_home_work_outlined),
-                                  ),
-                                  items: _binhDuongDistricts[selectedPickupDistrict]!
-                                      .map((ward) {
-                                    return DropdownMenuItem(
-                                      value: ward,
-                                      child: Text('Phường $ward'),
-                                    );
-                                  }).toList(),
-                                  onChanged: (value) {
-                                    setState(() {
-                                      selectedPickupWard = value;
-                                      _updatePickupAddress();
-                                    });
-                                  },
-                                ),
-                              ],
+                              _addressField(pickup: true),
                               const SizedBox(height: 10),
-                              TextFormField(
-                                controller: pickupHouseNumberCtrl,
-                                onChanged: (_) {
-                                  _updatePickupAddress();
-                                  setState(() {});
-                                },
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textPrimary, fontSize: 14),
-                                decoration: const InputDecoration(
-                                  labelText: 'Số nhà (tên đường nếu biết)',
-                                  hintText: 'VD: 123 Đại lộ Bình Dương',
-                                  prefixIcon: Icon(Icons.home_outlined),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              TextFormField(
-
-                                controller: pickupAddrCtrl,
-                                readOnly: true,
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textSecondary, fontSize: 13),
-                                decoration: const InputDecoration(
-                                  labelText: 'Địa chỉ đầy đủ (tự động)',
-                                  prefixIcon: Icon(Icons.my_location_rounded),
-                                  filled: true,
-                                  fillColor: AppColors.surfaceElevated,
-                                ),
-                                maxLines: 2,
-                              ),
-                              const SizedBox(height: 10),
-                              _coordinateField(pickupCoordinates, 'Tọa độ điểm lấy hàng'),
+                              _coordinateField(
+                                  pickupCoordinates, 'Tọa độ điểm lấy hàng'),
                               const SizedBox(height: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
@@ -728,8 +651,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                   color: AppColors.surfaceElevated,
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                    color: AppColors.accent
-                                        .withValues(alpha: .25),
+                                    color:
+                                        AppColors.accent.withValues(alpha: .25),
                                   ),
                                 ),
                                 child: Row(
@@ -767,6 +690,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                   letterSpacing: .8,
                                 ),
                               ),
+                              if (_addresses.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                _savedAddressField(pickup: false),
+                              ],
                               const SizedBox(height: 10),
                               TextFormField(
                                 controller: deliveryNameCtrl,
@@ -781,87 +708,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              DropdownButtonFormField<String>(
-                                value: selectedDeliveryDistrict,
-                                dropdownColor: AppColors.surfaceElevated,
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textPrimary, fontSize: 14),
-                                decoration: const InputDecoration(
-                                  labelText: 'Quận / Huyện / Thành phố *',
-                                  prefixIcon: Icon(Icons.location_city_outlined),
-                                ),
-                                items: _binhDuongDistricts.keys.map((district) {
-                                  return DropdownMenuItem(
-                                    value: district,
-                                    child: Text(district),
-                                  );
-                                }).toList(),
-                                onChanged: (value) {
-                                  setState(() {
-                                    selectedDeliveryDistrict = value;
-                                    selectedDeliveryWard = null;
-                                    _updateDeliveryAddress();
-                                  });
-                                },
-                              ),
-                              if (selectedDeliveryDistrict != null) ...[
-                                const SizedBox(height: 10),
-                                DropdownButtonFormField<String>(
-                                  value: selectedDeliveryWard,
-                                  dropdownColor: AppColors.surfaceElevated,
-                                  style: GoogleFonts.inter(
-                                      color: AppColors.textPrimary, fontSize: 14),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Phường / Xã *',
-                                    prefixIcon: Icon(Icons.maps_home_work_outlined),
-                                  ),
-                                  items: _binhDuongDistricts[selectedDeliveryDistrict]!
-                                      .map((ward) {
-                                    return DropdownMenuItem(
-                                      value: ward,
-                                      child: Text('Phường $ward'),
-                                    );
-                                  }).toList(),
-                                  onChanged: (value) {
-                                    setState(() {
-                                      selectedDeliveryWard = value;
-                                      _updateDeliveryAddress();
-                                    });
-                                  },
-                                ),
-                              ],
+                              _addressField(pickup: false),
                               const SizedBox(height: 10),
-                              TextFormField(
-                                controller: deliveryHouseNumberCtrl,
-                                onChanged: (_) {
-                                  _updateDeliveryAddress();
-                                  setState(() {});
-                                },
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textPrimary, fontSize: 14),
-                                decoration: const InputDecoration(
-                                  labelText: 'Số nhà (tên đường nếu biết)',
-                                  hintText: 'VD: 456 Nguyễn Thị Minh Khai',
-                                  prefixIcon: Icon(Icons.home_outlined),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              TextFormField(
-
-                                controller: deliveryAddrCtrl,
-                                readOnly: true,
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textSecondary, fontSize: 13),
-                                decoration: const InputDecoration(
-                                  labelText: 'Địa chỉ đầy đủ (tự động)',
-                                  prefixIcon: Icon(Icons.location_on_outlined),
-                                  filled: true,
-                                  fillColor: AppColors.surfaceElevated,
-                                ),
-                                maxLines: 2,
-                              ),
-                              const SizedBox(height: 10),
-                              _coordinateField(deliveryCoordinates, 'Tọa độ điểm giao hàng'),
+                              _coordinateField(
+                                  deliveryCoordinates, 'Tọa độ điểm giao hàng'),
                             ],
                           ),
                         ),
@@ -882,10 +732,14 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                               ? 'Vui lòng nhập điểm giao hàng ở trên'
                               : deliveryAddrCtrl.text.trim(),
                           status: 'searching_driver',
-                          pickupLatitude: _coordinates(pickupCoordinates.text)?.latitude,
-                          pickupLongitude: _coordinates(pickupCoordinates.text)?.longitude,
-                          deliveryLatitude: _coordinates(deliveryCoordinates.text)?.latitude,
-                          deliveryLongitude: _coordinates(deliveryCoordinates.text)?.longitude,
+                          pickupLatitude:
+                              _coordinates(pickupCoordinates.text)?.latitude,
+                          pickupLongitude:
+                              _coordinates(pickupCoordinates.text)?.longitude,
+                          deliveryLatitude:
+                              _coordinates(deliveryCoordinates.text)?.latitude,
+                          deliveryLongitude:
+                              _coordinates(deliveryCoordinates.text)?.longitude,
                         ),
                         const SizedBox(height: 18),
 
@@ -906,11 +760,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                       subtitle: '24 - 48 giờ',
                                       icon: Icons.local_shipping_outlined,
                                       selected: selectedService == 'standard',
-                                      onTap: () => setState(
-                                          () {
-                                            selectedService = 'standard';
-                                            quote = null;
-                                          }),
+                                      onTap: () => setState(() {
+                                        selectedService = 'standard';
+                                        quote = null;
+                                      }),
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -920,11 +773,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                       subtitle: '4 - 6 giờ',
                                       icon: Icons.bolt_rounded,
                                       selected: selectedService == 'express',
-                                      onTap: () => setState(
-                                          () {
-                                            selectedService = 'express';
-                                            quote = null;
-                                          }),
+                                      onTap: () => setState(() {
+                                        selectedService = 'express';
+                                        quote = null;
+                                      }),
                                     ),
                                   ),
                                 ],
@@ -946,7 +798,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                               const SizedBox(height: 12),
                               TextFormField(
                                 controller: weightCtrl,
-                                onChanged: (_) => setState(() => _estimate = null),
+                                onChanged: (_) =>
+                                    setState(() => _estimate = null),
                                 keyboardType:
                                     const TextInputType.numberWithOptions(
                                         decimal: true),
@@ -963,7 +816,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                   Expanded(
                                     child: TextFormField(
                                       controller: lengthCtrl,
-                                      onChanged: (_) => setState(() => _estimate = null),
+                                      onChanged: (_) =>
+                                          setState(() => _estimate = null),
                                       keyboardType: TextInputType.number,
                                       style: GoogleFonts.inter(
                                           color: AppColors.textPrimary,
@@ -976,7 +830,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                   Expanded(
                                     child: TextFormField(
                                       controller: widthCtrl,
-                                      onChanged: (_) => setState(() => _estimate = null),
+                                      onChanged: (_) =>
+                                          setState(() => _estimate = null),
                                       keyboardType: TextInputType.number,
                                       style: GoogleFonts.inter(
                                           color: AppColors.textPrimary,
@@ -989,7 +844,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                   Expanded(
                                     child: TextFormField(
                                       controller: heightCtrl,
-                                      onChanged: (_) => setState(() => _estimate = null),
+                                      onChanged: (_) =>
+                                          setState(() => _estimate = null),
                                       keyboardType: TextInputType.number,
                                       style: GoogleFonts.inter(
                                           color: AppColors.textPrimary,
@@ -1047,9 +903,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                               ? 'Đang tính cước...'
                               : 'Tính giá cước dự kiến',
                           icon: Icons.calculate_outlined,
-                          onPressed: _isEstimating || isCalculating || isSubmitting
-                              ? null
-                              : _estimatePrice,
+                          onPressed:
+                              _isEstimating || isCalculating || isSubmitting
+                                  ? null
+                                  : _estimatePrice,
                         ),
                         if (_estimate case final estimate?) ...[
                           const SizedBox(height: 12),
@@ -1061,7 +918,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                             bold: true,
                             valueColor: AppColors.accent,
                           ),
-                          const Text('Chưa gồm phí theo quãng đường và mã giảm giá.'),
+                          const Text(
+                              'Chưa gồm phí theo quãng đường và mã giảm giá.'),
                         ],
                         const SizedBox(height: 16),
 
@@ -1102,8 +960,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                     valueColor: AppColors.success,
                                   ),
                                 Divider(
-                                    color:
-                                        AppColors.textMuted.withValues(alpha: .2),
+                                    color: AppColors.textMuted
+                                        .withValues(alpha: .2),
                                     height: 24),
                                 _PriceRow(
                                   'Tổng thanh toán',
@@ -1115,8 +973,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                 GlowButton(
                                   label: 'Xác nhận tạo đơn giao hàng',
                                   icon: Icons.check_circle_outline_rounded,
-                                  onPressed:
-                                      isSubmitting ? null : _submitOrder,
+                                  onPressed: isSubmitting ? null : _submitOrder,
                                   isLoading: isSubmitting,
                                 ),
                               ],
@@ -1209,8 +1066,7 @@ class _ServiceChoiceCard extends StatelessWidget {
 }
 
 class _PriceRow extends StatelessWidget {
-  const _PriceRow(this.label, this.value,
-      {this.bold = false, this.valueColor});
+  const _PriceRow(this.label, this.value, {this.bold = false, this.valueColor});
   final String label;
   final String value;
   final bool bold;

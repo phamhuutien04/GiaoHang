@@ -146,9 +146,9 @@ class _DriverHomeState extends State<_DriverHome> {
                     Text(
                       approved
                           ? available
-                              ? 'Bạn đang sẵn sàng\ncho chuyến giao mới.'
-                              : 'Chủ động bật trạng thái\nkhi bạn sẵn sàng chạy đơn.'
-                          : 'Hoàn tất hồ sơ để\nbắt đầu hành trình.',
+                              ? 'Bạn đang sẵn sàng cho chuyến giao mới.'
+                              : 'Chủ động bật trạng thái khi bạn sẵn sàng chạy đơn.'
+                          : 'Hoàn tất hồ sơ để bắt đầu hành trình.',
                       style: GoogleFonts.inter(
                         color: AppColors.textPrimary,
                         fontSize: 24,
@@ -260,37 +260,37 @@ class _DriverHomeState extends State<_DriverHome> {
                           (v as Map<String, dynamic>)['reviewStatus'] ==
                           'approved')
                       .length;
-                  return Row(children: [
-                    Expanded(
-                      child: MetricCard(
-                        icon: Icons.directions_car_outlined,
-                        label: 'Phương tiện',
-                        value: '$approved/${vehicles.length}',
-                        hint: 'đã được duyệt',
-                        accentColor: AppColors.accent,
-                      ),
+                  final metrics = [
+                    MetricCard(
+                      icon: Icons.directions_car_outlined,
+                      label: 'Phương tiện',
+                      value: '$approved/${vehicles.length}',
+                      hint: 'đã được duyệt',
+                      accentColor: AppColors.accent,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: MetricCard(
-                        icon: Icons.star_outline_rounded,
-                        label: 'Đánh giá',
-                        value: profile?['rating']?.toString() ?? '--',
-                        hint: 'điểm tài xế',
-                        accentColor: AppColors.gold,
-                      ),
+                    MetricCard(
+                      icon: Icons.star_outline_rounded,
+                      label: 'Đánh giá',
+                      value: profile?['rating']?.toString() ?? '--',
+                      hint: 'điểm tài xế',
+                      accentColor: AppColors.gold,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: MetricCard(
-                        icon: Icons.task_alt_rounded,
-                        label: 'Hoàn tất',
-                        value: profile?['completedOrders']?.toString() ?? '0',
-                        hint: 'chuyến giao',
-                        accentColor: AppColors.success,
-                      ),
+                    MetricCard(
+                      icon: Icons.task_alt_rounded,
+                      label: 'Hoàn tất',
+                      value: profile?['completedOrders']?.toString() ?? '0',
+                      hint: 'chuyến giao',
+                      accentColor: AppColors.success,
                     ),
-                  ]);
+                  ];
+                  return LayoutBuilder(builder: (context, constraints) {
+                    const gap = 12.0;
+                    final columns = ((constraints.maxWidth + gap) / 126).floor().clamp(1, 3);
+                    final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+                    return Wrap(spacing: gap, runSpacing: gap, children: [
+                      for (final card in metrics) SizedBox(width: width, child: card),
+                    ]);
+                  });
                 },
               ),
               const SizedBox(height: 22),

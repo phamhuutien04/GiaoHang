@@ -19,19 +19,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _phone = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
-  final _license = TextEditingController();
-  final _vehiclePlate = TextEditingController();
-  String _registrationType = 'customer';
-  String _vehicleType = 'motorbike';
   final _auth = AuthService();
   bool _hidePassword = true;
   bool _hideConfirm = true;
   bool _loading = false;
-
-  String? _validateDriverField(String? value, int limit, String message) {
-    final text = value?.trim() ?? '';
-    return text.isEmpty || text.length > limit ? message : null;
-  }
 
   @override
   void dispose() {
@@ -40,14 +31,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _phone.dispose();
     _password.dispose();
     _confirm.dispose();
-    _license.dispose();
-    _vehiclePlate.dispose();
     super.dispose();
   }
 
   Future<void> _register() async {
     if (_loading || !_formKey.currentState!.validate()) return;
-    final isDriver = _registrationType == 'driver';
     setState(() => _loading = true);
     try {
       final user = await _auth.register(
@@ -55,19 +43,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: _email.text,
         password: _password.text,
         phone: _phone.text,
-        registerAsAdmin: _registrationType == 'admin',
-        driverApplication: isDriver ? {
-          'licenseNumber': _license.text.trim(),
-          'vehicleType': _vehicleType,
-          'vehiclePlate': _vehiclePlate.text.trim(),
-        } : null,
       );
       if (!mounted) return;
-      if (isDriver) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Đã gửi hồ sơ shipper. Vui lòng chờ quản trị viên duyệt.'),
-        ));
-      }
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(builder: (_) => DashboardScreen(user: user)),
         (_) => false,
@@ -224,55 +201,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           const SizedBox(height: 28),
 
                           // ─ Mật khẩu ─
-                          _sectionHeader('LOẠI TÀI KHOẢN', Icons.badge_outlined),
-                          const SizedBox(height: 14),
-                          DropdownButtonFormField<String>(
-                            initialValue: _registrationType,
-                            decoration: const InputDecoration(labelText: 'Đăng ký với vai trò'),
-                            items: const [
-                              DropdownMenuItem(value: 'customer', child: Text('Khách hàng')),
-                              DropdownMenuItem(value: 'driver', child: Text('Shipper')),
-                              DropdownMenuItem(value: 'admin', child: Text('Quản trị viên')),
-                            ],
-                            onChanged: _loading ? null : (value) {
-                              if (value != null) setState(() => _registrationType = value);
-                            },
-                          ),
-                          if (_registrationType == 'driver') ...[
-                            const SizedBox(height: 12),
-                            const Text('Hồ sơ cần được duyệt trước khi bạn nhận đơn.'),
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              controller: _license,
-                              decoration: const InputDecoration(labelText: 'Số giấy phép lái xe'),
-                              validator: (value) => _validateDriverField(
-                                  value, 50, 'Vui lòng nhập số giấy phép lái xe hợp lệ.'),
-                            ),
-                            const SizedBox(height: 14),
-                            DropdownButtonFormField<String>(
-                              initialValue: _vehicleType,
-                              decoration: const InputDecoration(labelText: 'Loại phương tiện'),
-                              items: const [
-                                DropdownMenuItem(value: 'motorbike', child: Text('Xe máy')),
-                                DropdownMenuItem(value: 'car', child: Text('Ô tô')),
-                                DropdownMenuItem(value: 'van', child: Text('Xe van')),
-                                DropdownMenuItem(value: 'truck', child: Text('Xe tải')),
-                                DropdownMenuItem(value: 'other', child: Text('Khác')),
-                              ],
-                              onChanged: _loading ? null : (value) {
-                                if (value != null) setState(() => _vehicleType = value);
-                              },
-                            ),
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              controller: _vehiclePlate,
-                              textCapitalization: TextCapitalization.characters,
-                              decoration: const InputDecoration(labelText: 'Biển số xe'),
-                              validator: (value) => _validateDriverField(
-                                  value, 20, 'Vui lòng nhập biển số xe hợp lệ.'),
-                            ),
-                          ],
-                          const SizedBox(height: 28),
                           _sectionHeader('BẢO MẬT', Icons.shield_outlined),
                           const SizedBox(height: 14),
 

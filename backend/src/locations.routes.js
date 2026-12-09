@@ -1,4 +1,6 @@
 ﻿const express = require('express');
+const rateLimit = require('express-rate-limit');
+const { getMapTile } = require('./services/map-tiles');
 
 const router = express.Router();
 const { requireAuth } = require('./middleware/require-auth');
@@ -47,6 +49,57 @@ router.get('/provinces/:provinceCode/wards', async (req, res) => {
   } catch (error) {
     console.error('Could not load wards:', error.message);
     return res.status(503).json({ message: 'Chưa tải được danh sách phường/xã. Vui lòng thử lại.' });
+  }
+});
+
+const tileLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 240,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+});
+
+router.get('/map-tiles/:z/:x/:y.png', tileLimiter, async (req, res) => {
+  const indices = [req.params.z, req.params.x, req.params.y];
+  if (indices.some(value => !/^\d{1,6}$/.test(value))) return res.sendStatus(400);
+  const [zoom, x, y] = indices.map(Number);
+  const side = 2 ** zoom;
+  if (zoom > 19 || x >= side || y >= side) return res.sendStatus(400);
+  try {
+    const tile = await getMapTile(`${zoom}/${x}/${y}`, req.get('referer'));
+    const lifetime = Math.max(0, Math.floor((tile.expiresAt - Date.now()) / 1000));
+    return res.set({
+      'Cache-Control': lifetime ? `public, max-age=${lifetime}` : 'no-store',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+    }).type('png').send(tile.data);
+  } catch {
+    return res.set('Cache-Control', 'no-store').sendStatus(503);
+  }
+});
+
+router.post('/route', requireAuth, async (req, res) => {
+  const { start, end } = req.body ?? {};
+  const valid = point => Number.isFinite(point?.latitude) &&
+    Number.isFinite(point?.longitude) && Math.abs(point.latitude) <= 90 &&
+    Math.abs(point.longitude) <= 180;
+  if (req.auth.role !== 'driver') {
+    return res.status(403).json({ message: 'Tính đường đi chỉ dành cho tài xế.' });
+  }
+  if (!valid(start) || !valid(end)) {
+    return res.status(400).json({ message: 'Tọa độ tuyến đường không hợp lệ.' });
+  }
+  const base = (process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/$/, '');
+  const coordinates = `${start.longitude},${start.latitude};${end.longitude},${end.latitude}`;
+  try {
+    const url = new URL(`${base}/route/v1/driving/${coordinates}`);
+    url.search = new URLSearchParams({ overview: 'full', geometries: 'geojson' }).toString();
+    const result = await fetchJson(url);
+    if (result.code !== 'Ok' || !Array.isArray(result.routes?.[0]?.geometry?.coordinates)) {
+      return res.status(422).json({ message: 'Không tìm thấy tuyến đường giữa hai điểm.' });
+    }
+    return res.json(result);
+  } catch {
+    return res.status(503).json({ message: 'Máy chủ định tuyến chưa phản hồi.' });
   }
 });
 

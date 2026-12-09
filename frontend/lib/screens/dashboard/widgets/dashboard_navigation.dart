@@ -175,8 +175,7 @@ class _SideItem extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             onTap: onTap,
             child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: selected
                   ? BoxDecoration(
                       borderRadius: BorderRadius.circular(12),
@@ -226,8 +225,8 @@ class _TopBar extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.surfaceCard,
           border: Border(
-            bottom: BorderSide(
-                color: AppColors.textMuted.withValues(alpha: .15)),
+            bottom:
+                BorderSide(color: AppColors.textMuted.withValues(alpha: .15)),
           ),
         ),
         child: Row(children: [
@@ -266,9 +265,7 @@ class _TopBar extends StatelessWidget {
           Container(
             width: 36,
             height: 36,
-            decoration: AppDeco.iconBox(
-                AppColors.surfaceElevated,
-                radius: 10),
+            decoration: AppDeco.iconBox(AppColors.surfaceElevated, radius: 10),
             child: const Icon(Icons.notifications_none_rounded,
                 color: AppColors.textSecondary, size: 18),
           ),
@@ -308,8 +305,7 @@ class _TopBar extends StatelessWidget {
                       PopupMenuItem(
                         value: 'logout',
                         child: Text('Đăng xuất',
-                            style:
-                                GoogleFonts.inter(color: AppColors.error)),
+                            style: GoogleFonts.inter(color: AppColors.error)),
                       ),
                     ],
                     child: const Icon(Icons.expand_more_rounded,
@@ -334,5 +330,175 @@ class _TopBar extends StatelessWidget {
             ),
           ]
         ]),
+      );
+}
+
+const _shipperMapTab = 4;
+
+const _shipperTabs = [
+  ('Tổng quan', Icons.space_dashboard_outlined),
+  ('Chuyến xe', Icons.local_shipping_outlined),
+  ('Ví điện tử', Icons.account_balance_wallet_outlined),
+  ('Hồ sơ', Icons.person_outline_rounded),
+  ('Bản đồ', Icons.map_outlined),
+];
+
+const _shipperMenuWidth = 216.0;
+
+class _ShipperTabRail extends StatelessWidget {
+  const _ShipperTabRail({
+    required this.selected,
+    required this.extended,
+    required this.onSelect,
+    required this.onToggle,
+  });
+
+  final int selected;
+  final bool extended;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onToggle;
+
+  Widget _item({
+    required IconData icon,
+    required String label,
+    required bool showLabel,
+    required VoidCallback onTap,
+    bool? selected,
+  }) {
+    final active = selected == true;
+    final foreground = active ? AppColors.accent : AppColors.textSecondary;
+    final radius = BorderRadius.circular(10);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: Material(
+          color: active ? const Color(0xFF1A3850) : Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: active
+                ? const BorderSide(color: Color(0xFF2C5871))
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              height: 48,
+              child: Row(children: [
+                SizedBox(
+                    width: 48, child: Icon(icon, color: foreground, size: 20)),
+                if (showLabel)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color:
+                              active ? AppColors.accent : AppColors.textPrimary,
+                          fontSize: 13,
+                          fontWeight:
+                              active ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+        width: extended ? _shipperMenuWidth : 65,
+        height: double.infinity,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        curve: Curves.easeInOutCubic,
+        decoration: const BoxDecoration(
+          color: AppColors.surfaceCard,
+          border: Border(right: BorderSide(color: Color(0xFF2B3D58))),
+        ),
+        clipBehavior: Clip.hardEdge,
+        child: LayoutBuilder(builder: (context, size) {
+          final showLabels = size.maxWidth >= 160;
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+            children: [
+              _item(
+                icon: extended ? Icons.menu_open_rounded : Icons.menu_rounded,
+                label: extended ? 'Thu gọn menu' : 'Mở rộng menu',
+                showLabel: showLabels,
+                onTap: onToggle,
+              ),
+              const Divider(height: 17, color: Color(0xFF2B3D58)),
+              for (final (index, tab) in _shipperTabs.indexed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: _item(
+                    icon: tab.$2,
+                    label: tab.$1,
+                    showLabel: showLabels,
+                    selected: selected == index,
+                    onTap: () => onSelect(index),
+                  ),
+                ),
+            ],
+          );
+        }),
+      );
+}
+
+class _CompactShipperHeader extends StatelessWidget {
+  const _CompactShipperHeader(
+      {required this.selected,
+      required this.onOpenMenu,
+      required this.onLogout});
+
+  final int selected;
+  final VoidCallback onOpenMenu;
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: AppColors.surfaceCard,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(children: [
+            IconButton(
+              tooltip: 'Mở menu shipper',
+              onPressed: onOpenMenu,
+              icon: const Icon(Icons.menu_rounded, color: AppColors.accent),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                _shipperTabs[selected].$1,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Đăng xuất',
+              onPressed: onLogout,
+              icon: const Icon(Icons.logout,
+                  size: 20, color: AppColors.textSecondary),
+            ),
+          ]),
+        ),
       );
 }

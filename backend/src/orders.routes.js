@@ -5,6 +5,7 @@ const { authorize } = require('./middleware/authorize');
 const OrderService = require('./services/order.service');
 const DriverMatchingService = require('./services/driver-matching.service');
 const { packageFees } = require('./services/package-fees');
+const { sharedRates, missingRateMessage } = require('./services/shared-rates');
 const router = express.Router();
 
 /**
@@ -145,34 +146,39 @@ router.post('/', requireAuth, async (req, res, next) => {
         if (req.auth.role !== 'customer') {
           return res.status(403).json({ message: 'Chức năng này dành cho khách hàng.' });
         }
-        const city = typeof req.body.city === 'string' ? req.body.city.trim() : '';
         const { serviceType } = req.body;
         const weight = Number(pkg?.weightKg);
         const description = typeof pkg?.description === 'string' ? pkg.description.trim() : '';
         const dimensions = [pkg?.lengthCm, pkg?.widthCm, pkg?.heightCm].map(Number);
-        if (!city || city.length > 100 || !['standard', 'express', 'overnight'].includes(serviceType) ||
+        if (!['standard', 'express', 'overnight'].includes(serviceType) ||
             !Number.isFinite(weight) || weight <= 0 || weight > 2000 ||
             description.length < 2 || description.length > 500 ||
             dimensions.some(side => !Number.isFinite(side) || side <= 0 || side > 2000)) {
-          return res.status(400).json({ message: 'Vui lòng kiểm tra thông tin kiện hàng và khu vực.' });
+          return res.status(400).json({ message: 'Vui lòng kiểm tra dịch vụ và thông tin kiện hàng.' });
         }
-        const [[service]] = await db.execute(
-          'SELECT * FROM service_pricing WHERE is_active=1 AND LOWER(city)=LOWER(?) AND service_type=? AND ? BETWEEN min_weight_kg AND max_weight_kg ORDER BY base_fee, id LIMIT 1',
-          [city, serviceType, weight],
-        );
-        if (!service) return res.status(409).json({ message: `Chưa có bảng giá phù hợp tại ${city}.` });
+        const [service] = await sharedRates(weight, serviceType);
+        if (!service) return res.status(409).json({ message: missingRateMessage });
         const [banned] = await db.execute('SELECT name, keyword FROM prohibited_goods WHERE is_active=1');
         const matched = banned.find(item =>
           description.toLocaleLowerCase('vi').includes(String(item.keyword).toLocaleLowerCase('vi')));
         if (matched) {
           return res.status(422).json({ message: `Hàng hóa không nhận vận chuyển: ${matched.name}.` });
         }
+        const point = value => typeof value?.latitude === 'number' && typeof value?.longitude === 'number' &&
+          Number.isFinite(value.latitude) && Number.isFinite(value.longitude) &&
+          Math.abs(value.latitude) <= 90 && Math.abs(value.longitude) <= 180;
+        const pickupPoint = point(req.body.pickup) ? req.body.pickup : null;
+        const deliveryPoint = point(req.body.delivery) ? req.body.delivery : null;
+        if (pickupPoint && deliveryPoint) {
+          return res.status(400).json({ message: 'Vui lòng tính cước theo quãng đường trước khi tạo đơn.' });
+        }
+
         const fees = packageFees(service, weight, dimensions);
         quote = {
           service_id: service.id,
           quoted_amount: fees.baseFee + fees.weightFee + fees.serviceSurcharge + fees.bulkySurcharge,
-          pickup_latitude: null, pickup_longitude: null,
-          delivery_latitude: null, delivery_longitude: null,
+          pickup_latitude: pickupPoint?.latitude ?? null, pickup_longitude: pickupPoint?.longitude ?? null,
+          delivery_latitude: deliveryPoint?.latitude ?? null, delivery_longitude: deliveryPoint?.longitude ?? null,
           package_data: { description, weightKg: weight },
         };
       }

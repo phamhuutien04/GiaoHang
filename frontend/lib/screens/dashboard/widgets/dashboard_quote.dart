@@ -9,7 +9,6 @@ class _QuoteDialog extends StatefulWidget {
 
 class _QuoteDialogState extends State<_QuoteDialog> {
   final _auth = AuthService();
-  final _city = TextEditingController();
   final _weight = TextEditingController(text: '1');
   final _description = TextEditingController();
   final _length = TextEditingController();
@@ -36,7 +35,7 @@ class _QuoteDialogState extends State<_QuoteDialog> {
   @override
   void dispose() {
     for (final c in [
-      _city, _weight, _description, _length, _width, _height, _discount
+      _weight, _description, _length, _width, _height, _discount
     ]) {
       c.dispose();
     }
@@ -62,19 +61,19 @@ class _QuoteDialogState extends State<_QuoteDialog> {
 
   Future<void> _loadServices() async {
     final weight = double.tryParse(_weight.text.trim());
-    if (_city.text.trim().isEmpty || weight == null || weight <= 0) {
-      setState(() => _error = 'Nhập tỉnh/thành và khối lượng hợp lệ trước.');
+    if (weight == null || weight <= 0) {
+      setState(() => _error = 'Nhập khối lượng hợp lệ trước.');
       return;
     }
     setState(() { _loadingServices = true; _error = null; _quote = null; });
     try {
-      final services = await _auth.deliveryServices(_city.text, weight);
+      final services = await _auth.deliveryServices(weight);
       if (!mounted) return;
       setState(() {
         _services = services;
         _serviceId = services.isEmpty ? null : (services.first['id'] as num).toInt();
         if (services.isEmpty)
-          _error = 'Chưa có dịch vụ phù hợp tại khu vực này.';
+          _error = 'Chưa có bảng giá chung phù hợp.';
       });
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -98,7 +97,6 @@ class _QuoteDialogState extends State<_QuoteDialog> {
     try {
       final quote = await _auth.quoteDelivery({
         'serviceId': _serviceId,
-        'city': _city.text.trim(),
         'pickupAddressId': _pickupAddressId,
         'deliveryAddressId': _deliveryAddressId,
         'package': {
@@ -138,10 +136,9 @@ class _QuoteDialogState extends State<_QuoteDialog> {
           height: 580,
           child: SingleChildScrollView(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Khu vực & hàng hóa',
+              Text('Thông tin hàng hóa',
                   style: GoogleFonts.inter(color: AppColors.accent, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1)),
               const SizedBox(height: 10),
-              _field(_city, 'Tỉnh/thành lấy hàng'),
               _field(_description, 'Mô tả / loại hàng'),
               _field(_weight, 'Khối lượng (kg)', number: true),
               Row(children: [

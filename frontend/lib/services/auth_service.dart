@@ -68,16 +68,12 @@ class AuthService {
     required String email,
     required String password,
     required String phone,
-    Map<String, String>? driverApplication,
-    bool registerAsAdmin = false,
   }) async =>
       (await _post('/auth/register', {
         'fullName': fullName.trim(),
         'email': email.trim(),
         'password': password,
         'phone': phone.trim(),
-        if (driverApplication != null) 'driverApplication': driverApplication,
-        if (registerAsAdmin) 'registerAsAdmin': true,
       }))['user'] as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> currentUser() async {
@@ -369,14 +365,21 @@ class AuthService {
   Future<List<dynamic>> myBusinesses() async =>
       (await _request('GET', '/businesses/me'))['businesses'] as List<dynamic>;
 
-  Future<List<dynamic>> deliveryServices(String city, double weightKg) async {
-    final query = Uri(queryParameters: {
-      'city': city.trim(),
-      'weightKg': weightKg.toString()
-    }).query;
+  Future<List<dynamic>> deliveryServices(double weightKg) async {
+    final query = Uri(queryParameters: {'weightKg': weightKg.toString()}).query;
     return (await _request('GET', '/services?$query'))['services']
         as List<dynamic>;
   }
+
+  Future<Map<String, dynamic>> driverRoadRoute({
+    required double startLatitude,
+    required double startLongitude,
+    required double endLatitude,
+    required double endLongitude,
+  }) => _request('POST', '/locations/route', data: {
+    'start': {'latitude': startLatitude, 'longitude': startLongitude},
+    'end': {'latitude': endLatitude, 'longitude': endLongitude},
+  });
 
   Future<Map<String, dynamic>> geocodeDeliveryAddress(String address) =>
       _request('POST', '/locations/geocode', data: {'address': address});

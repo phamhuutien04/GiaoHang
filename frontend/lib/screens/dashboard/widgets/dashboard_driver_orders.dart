@@ -1,7 +1,16 @@
 part of '../dashboard_screen.dart';
 
+double? _tripCoordinate(Object? value, double limit) {
+  final coordinate = double.tryParse('$value');
+  return coordinate != null && coordinate.isFinite && coordinate.abs() <= limit
+      ? coordinate
+      : null;
+}
+
 class _DriverOrdersView extends StatefulWidget {
-  const _DriverOrdersView();
+  const _DriverOrdersView({required this.onOpenMap});
+
+  final ValueChanged<int> onOpenMap;
 
   @override
   State<_DriverOrdersView> createState() => _DriverOrdersViewState();
@@ -103,10 +112,11 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
   Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
         future: _profile,
         builder: (context, profileSnapshot) {
-          final profile = profileSnapshot.data?['profile'] as Map<String, dynamic>? ??
-              profileSnapshot.data;
-          final online = profile?['isAvailable'] == 1 ||
-              profile?['isAvailable'] == true;
+          final profile =
+              profileSnapshot.data?['profile'] as Map<String, dynamic>? ??
+                  profileSnapshot.data;
+          final online =
+              profile?['isAvailable'] == 1 || profile?['isAvailable'] == true;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -174,8 +184,8 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                   final offers = snapshot.data ?? [];
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(
-                        child: CircularProgressIndicator(
-                            color: AppColors.accent));
+                        child:
+                            CircularProgressIndicator(color: AppColors.accent));
                   }
                   if (offers.isEmpty) {
                     return _EmptyCard(
@@ -188,7 +198,8 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                   return Column(
                     children: offers.map((raw) {
                       final offer = raw as Map<String, dynamic>;
-                      final match = offer['matching'] as Map<String, dynamic>? ?? {};
+                      final match =
+                          offer['matching'] as Map<String, dynamic>? ?? {};
                       return Container(
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.all(16),
@@ -275,8 +286,9 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                   return Column(
                       children: trips.map((raw) {
                     final trip = raw as Map<String, dynamic>;
-                    final status =
-                        trip['currentStatus']?.toString() ?? 'driver_accepted';
+                    final status = trip['currentStatus']?.toString() ??
+                        trip['status']?.toString() ??
+                        '';
                     final statusLabel = switch (status) {
                       'driver_accepted' => 'Đang đến điểm lấy',
                       'pickup_in_progress' => 'Đã đến điểm lấy',
@@ -327,22 +339,23 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                                       : AppColors.warning,
                                   fontWeight: FontWeight.w700)),
                           const SizedBox(height: 8),
-                          Text('Điểm lấy: ${trip['pickupAddress'] ?? ''}',
-                              style: GoogleFonts.inter(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 12)),
+                          Text(
+                            'Điểm lấy: ${trip['pickupAddress'] ?? 'Chưa cập nhật'}',
+                            style: const TextStyle(
+                                color: AppColors.textSecondary, fontSize: 12),
+                          ),
                           const SizedBox(height: 4),
-                          Text('Điểm giao: ${trip['deliveryAddress'] ?? ''}',
-                              style: GoogleFonts.inter(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 12)),
+                          Text(
+                            'Điểm giao: ${trip['deliveryAddress'] ?? 'Chưa cập nhật'}',
+                            style: const TextStyle(
+                                color: AppColors.textSecondary, fontSize: 12),
+                          ),
                           if (status == 'delivered') ...[
                             const SizedBox(height: 12),
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color:
-                                    AppColors.success.withValues(alpha: .12),
+                                color: AppColors.success.withValues(alpha: .12),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Row(children: [
@@ -358,14 +371,24 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                             ),
                           ],
                           if (actionLabel != null) ...[
-                            const SizedBox(height: 14),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () => widget
+                                    .onOpenMap((trip['id'] as num).toInt()),
+                                icon: const Icon(Icons.map_outlined),
+                                label: const Text('Xem đường đi'),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
                             SizedBox(
                               width: double.infinity,
                               child: FilledButton.icon(
                                 onPressed: () async {
                                   try {
-                                    final result = await _auth
-                                        .advanceDriverOrder(
+                                    final result =
+                                        await _auth.advanceDriverOrder(
                                             (trip['id'] as num).toInt());
                                     if (!context.mounted) return;
                                     ScaffoldMessenger.of(context).showSnackBar(

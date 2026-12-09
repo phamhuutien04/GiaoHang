@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bản đồ GiaoHang</title>
+<style>
+  html, body, #map { width: 100%; height: 100%; margin: 0; }
+  body { background: #173251; }
+  .maplibregl-ctrl-bottom-right { bottom: 4px; }
+</style>
+<div id="map"></div>
+<script>
+  'use strict';
+  let map;
+  let trip;
+  let markers = [];
+  let ready = false;
+  let loading = false;
+  let channel;
+  let maplibregl;
+
+  const report = message => channel?.postMessage(message);
+  // v6.17 fixes worker startup in the opaque origin of a sandboxed iframe.
+  const cdns = [
+    'https://cdn.jsdelivr.net/npm/maplibre-gl@6.17.0/dist/',
+    'https://unpkg.com/maplibre-gl@6.17.0/dist/',
+  ];
+
+  function loadModule(base) {
+    let timer;
+    return Promise.race([
+      import(base + 'maplibre-gl.mjs'),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Map renderer download timed out')), 5000);
+      }),
+    ]).finally(() => clearTimeout(timer));
+  }
+
+  async function loadRenderer() {
+    for (const base of cdns) {
+      try {
+        const module = await loadModule(base);
+        const style = document.createElement('link');
+        style.rel = 'stylesheet';
+        style.href = base + 'maplibre-gl.css';
+        document.head.append(style);
+        return module;
+      } catch (_) {
+        // Try the second CDN if this one cannot be reached.
+      }
+    }
+    throw new Error('Map renderer unavailable');
+  }
+
+  const isPoint = point => Array.isArray(point) && point.length === 2 &&
+    point.every(Number.isFinite) && Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90;
+
+  function renderTrip() {
+    if (!map || !ready || !trip) return;
+    for (const marker of markers) marker.remove();
+    markers = [];
+    const line = trip.line.filter(isPoint);
+    const pins = trip.pins.filter(pin => pin && isPoint(pin.point));
+    const bounds = new maplibregl.LngLatBounds();
+
+    map.getSource('shipmatch-route').setData({
+      type: 'FeatureCollection',
+      features: line.length < 2 ? [] : [{
+        type: 'Feature', properties: {},
+        geometry: { type: 'LineString', coordinates: line },
+      }],
+    });
+    line.forEach(point => bounds.extend(point));
+    for (const pin of pins) {
+      const caption = document.createElement('span');
+      caption.textContent = pin.label;
+      const color = { pickup: '#008ca9', delivery: '#079067', driver: '#b76500' }[pin.kind] || '#008ca9';
+      markers.push(new maplibregl.Marker({ color }).setLngLat(pin.point)
+        .setPopup(new maplibregl.Popup({ offset: 22 }).setDOMContent(caption)).addTo(map));
+      bounds.extend(pin.point);
+    }
+    if (!bounds.isEmpty()) {
+      map.fitBounds(bounds, { padding: 55, maxZoom: 17, duration: 0 });
+    }
+  }
+
+  async function start() {
+    if (!trip || map || loading) return;
+    loading = true;
+    try {
+      maplibregl = await loadRenderer();
+    } catch (_) {
+      report('shipmatch-vector-failed');
+      return;
+    }
+    const center = trip.pins.find(pin => pin && isPoint(pin.point))?.point || trip.line.find(isPoint);
+    if (!center) {
+      report('shipmatch-vector-failed');
+      return;
+    }
+    try {
+      map = new maplibregl.Map({
+        container: 'map',
+        style: 'https://tiles.openfreemap.org/styles/liberty',
+        center,
+        zoom: 15,
+        attributionControl: { compact: false },
+        dragRotate: false,
+      });
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+      map.once('load', () => {
+        map.addSource('shipmatch-route', {
+          type: 'geojson', data: { type: 'FeatureCollection', features: [] },
+        });
+        map.addLayer({
+          id: 'shipmatch-route-outline', type: 'line', source: 'shipmatch-route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#ffffff', 'line-width': 8 },
+        });
+        map.addLayer({
+          id: 'shipmatch-route', type: 'line', source: 'shipmatch-route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#146be8', 'line-width': 5 },
+        });
+        ready = true;
+        renderTrip();
+        const check = () => {
+          if (!map.queryRenderedFeatures().some(feature => feature.source !== 'shipmatch-route')) return;
+          map.off('idle', check);
+          report('shipmatch-vector-ready');
+        };
+        map.on('idle', check);
+      });
+    } catch (_) {
+      report('shipmatch-vector-failed');
+    }
+  }
+
+  function updateTrip(payload) {
+    if (typeof payload !== 'string') return;
+    try {
+      const data = JSON.parse(payload);
+      if (data.type !== 'shipmatch-trip-map' || !Array.isArray(data.line) || !Array.isArray(data.pins)) return;
+      trip = data;
+      if (map) renderTrip();
+      else start();
+    } catch (_) {
+      report('shipmatch-vector-failed');
+    }
+  }
+
+  window.addEventListener('message', event => {
+    if (event.source !== parent || event.ports.length !== 1) return;
+    channel?.close();
+    channel = event.ports[0];
+    channel.onmessage = message => updateTrip(message.data);
+    updateTrip(event.data);
+  });
+</script>
+</html>

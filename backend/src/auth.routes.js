@@ -49,22 +49,11 @@ router.post('/register', async (req, res, next) => {
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body.password === 'string' ? req.body.password : '';
     const phone = typeof req.body.phone === 'string' ? req.body.phone.trim() : '';
-    const application = req.body.driverApplication;
-    const registerAsAdmin = req.body.registerAsAdmin === true;
-    if (registerAsAdmin && application != null) {
-      return res.status(400).json({ message: 'Vui lòng chọn một loại tài khoản.' });
+    if (req.body.registerAsAdmin === true || req.body.driverApplication != null ||
+        (req.body.role != null && req.body.role !== 'customer')) {
+      return res.status(400).json({ message: 'Chỉ hỗ trợ đăng ký tài khoản khách hàng.' });
     }
-    const role = registerAsAdmin ? 'admin' : 'customer';
-    const licenseNumber = typeof application?.licenseNumber === 'string'
-      ? application.licenseNumber.trim() : '';
-    const vehiclePlate = typeof application?.vehiclePlate === 'string'
-      ? application.vehiclePlate.trim().toUpperCase() : '';
-    const vehicleType = application?.vehicleType;
-    if (application != null && (!licenseNumber || licenseNumber.length > 50 ||
-        !vehiclePlate || vehiclePlate.length > 20 ||
-        !['motorbike', 'car', 'van', 'truck', 'other'].includes(vehicleType))) {
-      return res.status(400).json({ message: 'Vui lòng kiểm tra giấy phép lái xe, loại xe và biển số.' });
-    }
+    const role = 'customer';
     const addressLine = typeof req.body.addressLine === 'string' ? req.body.addressLine.trim() : '';
     const province = typeof req.body.province === 'string' ? req.body.province.trim() : '';
     const ward = typeof req.body.ward === 'string' ? req.body.ward.trim() : '';
@@ -94,13 +83,6 @@ router.post('/register', async (req, res, next) => {
          (user_id, label, contact_name, contact_phone, address_line, ward, district, city, is_default, note)
          VALUES (?, 'Nhà', ?, ?, ?, ?, NULL, ?, 1, ?)` ,
         [result.insertId, fullName, phone, addressLine, ward, province, addressNote || null],
-      );
-    }
-    if (application != null) {
-      await connection.execute(
-        `INSERT INTO driver_applications (user_id, license_number, vehicle_type, vehicle_plate, status)
-         VALUES (?, ?, ?, ?, 'pending')`,
-        [result.insertId, licenseNumber, vehicleType, vehiclePlate],
       );
     }
     const session = await issueToken({ id: result.insertId, full_name: fullName, email, role }, connection);
