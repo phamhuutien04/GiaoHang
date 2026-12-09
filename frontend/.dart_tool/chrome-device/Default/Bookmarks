@@ -1,0 +1,447 @@
+{
+   "checksum": "507ff2aca69a0298903c176a448ea8a4",
+   "roots": {
+      "bookmark_bar": {
+         "children": [ {
+            "date_added": "13376906994682422",
+            "date_last_used": "13392407609538239",
+            "guid": "67b9e4d6-274b-4a24-b198-5038dd4a3590",
+            "id": "13",
+            "meta_info": {
+               "power_bookmark_meta": ""
+            },
+            "name": "Direct Proxy - Cửa hàng Chrome trực tuyến",
+            "type": "url",
+            "url": "https://chromewebstore.google.com/detail/direct-proxy/pkdjaogdlhchapakdahlfdapkbhdlboa"
+         }, {
+            "date_added": "13420451841220392",
+            "date_last_used": "0",
+            "guid": "1b128fb1-1b98-46cd-8ab2-43acd10947f0",
+            "id": "14",
+            "name": "Tài liệu API Proxy Xoay",
+            "type": "url",
+            "url": "https://ckey.vn/apiproxyxoay"
+         }, {
+            "date_added": "13420528787694952",
+            "date_last_used": "0",
+            "guid": "7603b86c-a83e-4770-9f20-5cea1fefb39d",
+            "id": "15",
+            "name": "HOME | SHOP PROXY MKVN",
+            "type": "url",
+            "url": "https://proxy.mkvn.net/"
+         }, {
+            "date_added": "13420571813624093",
+            "date_last_used": "0",
+            "guid": "b3cc95e7-fb79-436f-a1fc-810212825a89",
+            "id": "16",
+            "name": "hanelproxy",
+            "type": "url",
+            "url": "https://hanelproxy.vn/?home=proxyxoay"
+         }, {
+            "date_added": "13420817387881650",
+            "date_last_used": "0",
+            "guid": "68e8bc3d-0d80-4c14-91ea-90a851946453",
+            "id": "17",
+            "name": "reup",
+            "type": "url",
+            "url": "https://www.youtube.com/@Reviewiii/shorts"
+         }, {
+            "date_added": "13420861246639054",
+            "date_last_used": "0",
+            "guid": "afb5cca0-0cd5-4ed1-bdfc-a4e3780637c0",
+            "id": "18",
+            "name": "profile",
+            "type": "url",
+            "url": "https://www.youtube.com/shorts/zNAE0rFE210"
+         }, {
+            "date_added": "13423219606389991",
+            "date_last_used": "0",
+            "guid": "7069803d-c2d9-4699-b192-d95d296ced32",
+            "id": "19",
+            "name": "Bản đề xuất dự án Thuyết trình doanh nghiệp theo Phong cách Công nghệ Trừu tượng Xanh dương Đậm Hồng - Bài thuyết trình",
+            "type": "url",
+            "url": "https://www.canva.com/design/DAHJn3-r0io/8Ns3djGvuD4k-1suavlp4Q/edit?ui=eyJBIjp7fX0"
+         }, {
+            "date_added": "13423344603175984",
+            "date_last_used": "0",
+            "guid": "13aec73f-95ab-4c85-b004-cf80bece5413",
+            "id": "20",
+            "name": "Kết quả: test 2 full reading.docx",
+            "type": "url",
+            "url": "https://azota.vn/vi/test/answer-test/98313890/0/zvraqx/522843650?backto=%2Ftest%2Fsubmit-test%2F98313890%2F0%2Fzvraqx%2F522843650"
+         }, {
+            "date_added": "13424081380507312",
+            "date_last_used": "0",
+            "guid": "a9cc3568-e602-48c0-b271-6ab6c92d4880",
+            "id": "21",
+            "name": "eidt capcut",
+            "type": "url",
+            "url": "https://www.xiaohongshu.com/user/profile/5d9c5f1b0000000001009c9a?xsec_token=ABMDG94fIqlpRKbhi0_LaudsS_vaTCJmpSBVhH8Y14iTc=&xsec_source=pc_note"
+         }, {
+            "date_added": "13424081544645254",
+            "date_last_used": "0",
+            "guid": "a50b54c3-a368-4295-855e-723cf9cc7fb1",
+            "id": "22",
+            "name": "edit skincare",
+            "type": "url",
+            "url": "https://www.xiaohongshu.com/user/profile/64be7483000000001403631a?xsec_token=ABqrRrAbFAEghpvxc5QWLuv7-nPLtrJmcmTwpqHcgwfKI=&xsec_source=pc_note"
+         }, {
+            "date_added": "13424083926107414",
+            "date_last_used": "0",
+            "guid": "a8f90c72-5656-4631-b6ba-589ddc3b9061",
+            "id": "23",
+            "name": "edit capcut1",
+            "type": "url",
+            "url": "https://www.xiaohongshu.com/user/profile/5ef5bc880000000001004d6f?xsec_token=AB7z1xslJSXWiizI_fNEhHDFCJsuv3SBngkl-uV8bCeoI=&xsec_source=pc_note"
+         }, {
+            "date_added": "13424083938139579",
+            "date_last_used": "0",
+            "guid": "f6f7448f-55d8-4772-9d70-9124b992d7f9",
+            "id": "24",
+            "name": "editcapcut2",
+            "type": "url",
+            "url": "https://www.xiaohongshu.com/user/profile/6160f56f0000000002025a7f?xsec_token=ABGl70CdrAz3hirxCFYTj2F2gd05UYM9BUYmcXqEWCBR8=&xsec_source=pc_feed"
+         }, {
+            "date_added": "13424351807238637",
+            "date_last_used": "0",
+            "guid": "424f526a-5ca9-4a79-8c0e-bc6aa09d8dad",
+            "id": "25",
+            "name": "reup tiktok",
+            "type": "url",
+            "url": "https://www.youtube.com/channel/UCmv5DbNpxH8X2eQxJBqEjKQ"
+         }, {
+            "date_added": "13424413273198633",
+            "date_last_used": "0",
+            "guid": "dff5c009-fa16-46a8-b082-6faf4c446466",
+            "id": "26",
+            "name": "media - Google Drive",
+            "type": "url",
+            "url": "https://drive.google.com/drive/u/2/folders/1qAGj_09GEQUpRIhbIOEn1XpGv21uIgIc"
+         }, {
+            "date_added": "13424596177964973",
+            "date_last_used": "0",
+            "guid": "b556128e-1376-4205-8d1b-c6aaf6484269",
+            "id": "27",
+            "name": "tintuc",
+            "type": "url",
+            "url": "https://kevesko.vn/20260529/eu-luon-voi-do-moi-uav-cho-nga-roi-sau-moi-vo-le-khong-phai-tong-thong-putin-nhan-dinh-42762810.html"
+         }, {
+            "date_added": "13424751353683494",
+            "date_last_used": "0",
+            "guid": "139f8945-7db8-4b1c-b15f-0b21652c7360",
+            "id": "28",
+            "name": "giongnoi",
+            "type": "url",
+            "url": "https://doratts.com/vi/tts"
+         }, {
+            "date_added": "13424864152913146",
+            "date_last_used": "0",
+            "guid": "58aa4575-c7fd-4b12-b27f-7aa73017b197",
+            "id": "29",
+            "name": "mail ao",
+            "type": "url",
+            "url": "https://inboxes.com/"
+         }, {
+            "date_added": "13425091337794326",
+            "date_last_used": "0",
+            "guid": "26ba31bd-7bbe-4aa3-bb9b-2b6c782cc20f",
+            "id": "30",
+            "name": "video dog",
+            "type": "url",
+            "url": "https://www.youtube.com/@Dog_Videos_World/shorts"
+         }, {
+            "date_added": "13425093699045240",
+            "date_last_used": "0",
+            "guid": "fe445236-ce2b-42ed-8dd8-f10cad22c11d",
+            "id": "31",
+            "name": "reuptin tuc",
+            "type": "url",
+            "url": "https://www.youtube.com/@bbctiengviet/shorts"
+         }, {
+            "date_added": "13425130624259092",
+            "date_last_used": "0",
+            "guid": "83b86f25-04f0-4a38-aa7a-30812fd4f1a7",
+            "id": "32",
+            "name": "reup động vật",
+            "type": "url",
+            "url": "https://www.youtube.com/@HanhTinhThu/shorts"
+         }, {
+            "date_added": "13425130650677484",
+            "date_last_used": "0",
+            "guid": "967509db-97db-42ae-9f6e-799fdbf0dcbf",
+            "id": "33",
+            "name": "reup khoahoc",
+            "type": "url",
+            "url": "https://www.youtube.com/@bietthem-chovui/shorts"
+         }, {
+            "date_added": "13425238523301748",
+            "date_last_used": "0",
+            "guid": "2b2f6dbe-f382-48e1-b31e-bc6cbd73f95e",
+            "id": "34",
+            "name": "reup ph",
+            "type": "url",
+            "url": "https://www.youtube.com/@Gold09219/shorts"
+         }, {
+            "date_added": "13425238694524994",
+            "date_last_used": "0",
+            "guid": "128743de-ffea-48ef-aefd-33acd2e885cb",
+            "id": "35",
+            "name": "reup ph",
+            "type": "url",
+            "url": "https://www.youtube.com/@nguyenphuonghang686/shorts"
+         }, {
+            "date_added": "13425293783692521",
+            "date_last_used": "0",
+            "guid": "34172c37-7ae4-479f-9786-15556071bc5b",
+            "id": "36",
+            "name": "reup su57",
+            "type": "url",
+            "url": "https://www.youtube.com/@HaciProductions/shorts"
+         }, {
+            "date_added": "13425888296242196",
+            "date_last_used": "0",
+            "guid": "a93b88b8-d8be-435d-a07e-6a63d0a7de42",
+            "id": "37",
+            "name": "nullseek",
+            "type": "url",
+            "url": "https://www.youtube.com/@NullSeek/shorts"
+         }, {
+            "date_added": "13426271096759959",
+            "date_last_used": "0",
+            "guid": "e15a8495-05d0-4e3d-8c76-a32c9c15fc29",
+            "id": "38",
+            "name": "demo",
+            "type": "url",
+            "url": "https://www.youtube.com/@HammyandOlivia/shorts"
+         }, {
+            "date_added": "13426271127699616",
+            "date_last_used": "0",
+            "guid": "592f96bf-7cc1-422b-b524-78735074b090",
+            "id": "39",
+            "name": "demo dog",
+            "type": "url",
+            "url": "https://www.youtube.com/@thegoodhype/shorts"
+         }, {
+            "date_added": "13426271222086162",
+            "date_last_used": "0",
+            "guid": "c82afa3f-f662-4628-9a5f-8010ba841d52",
+            "id": "40",
+            "name": "dog vip",
+            "type": "url",
+            "url": "https://www.youtube.com/@Mayapolarbear/shorts"
+         }, {
+            "date_added": "13426934333748594",
+            "date_last_used": "0",
+            "guid": "8fad4ce8-6760-4801-af87-d39ebe55d1e7",
+            "id": "41",
+            "name": "reupmonan",
+            "type": "url",
+            "url": "https://www.xiaohongshu.com/user/profile/63171542000000001902c760?xsec_token=ABR053hE99IllFvABeD5GgcWQ6g-xXQBVty2NVN5UE09s=&xsec_source=pc_note"
+         }, {
+            "date_added": "13427101276849955",
+            "date_last_used": "0",
+            "guid": "45306edf-f274-40a5-8ee7-f673ffa09175",
+            "id": "42",
+            "name": "reup dongvat",
+            "type": "url",
+            "url": "https://www.youtube.com/@MOODENG1000/shorts"
+         }, {
+            "date_added": "13427102374526067",
+            "date_last_used": "0",
+            "guid": "2243b1f3-0cd9-41f4-b5c4-2803fe4bb7bd",
+            "id": "43",
+            "name": "reup tt page",
+            "type": "url",
+            "url": "https://www.youtube.com/@Manhmomang/shorts"
+         }, {
+            "date_added": "13427274519684385",
+            "date_last_used": "0",
+            "guid": "67e3f52b-ef78-4152-a067-8f18b65fb1d1",
+            "id": "44",
+            "name": "reup ph",
+            "type": "url",
+            "url": "https://www.tiktok.com/@cophuonghangfan/video/7636377053440265493"
+         }, {
+            "date_added": "13428333163268661",
+            "date_last_used": "0",
+            "guid": "7c8a4bdf-e0a1-4db7-b87e-d0b67a2c8a25",
+            "id": "45",
+            "name": "(12)MêCôHằng (@fanchinhnghia_1111) | TikTok",
+            "type": "url",
+            "url": "https://www.tiktok.com/@fanchinhnghia_1111/video/7649794921842363669"
+         }, {
+            "date_added": "13428781476678188",
+            "date_last_used": "0",
+            "guid": "cd3df54c-2ec1-4877-bbc6-59e2eea8b871",
+            "id": "46",
+            "name": "PlantUML Web Server",
+            "type": "url",
+            "url": "https://www.plantuml.com/plantuml/uml/TO-_IiSm4CVtFCNHnsWsTN0gribL77B1SYqI2q9t1nVx1aPny4z1S4i6XojzZxo9bsRHuRUqaE_dlf-xgK5-9XWjlnDSOmycnSLEgcumXOK0-OaCk1G_WFwGNGglToNKgcvl-Sr1UmxZFhFEcoUjr7IQuZquJ74c8vN7aWv0kTW96X_0tV2oMz4AIk89tkh_f43ocfT0zbPLwoE_Y2A5dxBm4NyImids9L9JYVRWIHVihqefbT-GOz6TxGDTd-tbAFb-N-fV"
+         }, {
+            "date_added": "13430462341869083",
+            "date_last_used": "0",
+            "guid": "386c5905-bdb0-4313-8d5d-f602baf0dbc4",
+            "id": "47",
+            "name": "baocao",
+            "type": "url",
+            "url": "https://www.canva.com/design/DAHRejiKIR8/-1v7vvuvb5TZyIY1Dlki8g/edit"
+         }, {
+            "date_added": "13431494915559173",
+            "date_last_used": "0",
+            "guid": "2d1ce201-f74a-40cc-af86-a0cfa4b222fd",
+            "id": "48",
+            "name": "Fuongne (@fuonggnee_) | TikTok",
+            "type": "url",
+            "url": "https://www.tiktok.com/@fuonggnee_/video/7586693100387454224"
+         }, {
+            "date_added": "13432791155883696",
+            "date_last_used": "0",
+            "guid": "dd0692dd-b7f8-4657-a7d8-49c94462d439",
+            "id": "49",
+            "name": "vip",
+            "type": "url",
+            "url": "https://www.youtube.com/@DONYA_FILM1/shorts"
+         }, {
+            "date_added": "13433007776177325",
+            "date_last_used": "0",
+            "guid": "1b62b504-04d4-4b16-ac85-0a1eaf297e4d",
+            "id": "50",
+            "name": "voice",
+            "type": "url",
+            "url": "https://colab.research.google.com/github/doanquangkien/voice-notebooks/blob/main/colab_minh-anh.ipynb"
+         }, {
+            "date_added": "13433489665854486",
+            "date_last_used": "0",
+            "guid": "0caae2bc-c58d-44c4-a871-14596b88bf2f",
+            "id": "51",
+            "name": "tiktok",
+            "type": "url",
+            "url": "https://www.youtube.com/@kowdragneel/shorts"
+         }, {
+            "date_added": "13433703385484814",
+            "date_last_used": "0",
+            "guid": "5e9abc14-4b4c-495c-8c08-04213ef38840",
+            "id": "52",
+            "name": "NguyễnPHang (@tramcamxucvn) | TikTok",
+            "type": "url",
+            "url": "https://www.tiktok.com/@tramcamxucvn"
+         }, {
+            "date_added": "13434434929919034",
+            "date_last_used": "0",
+            "guid": "679f450f-4015-4ab9-8e88-06add0b978d9",
+            "id": "53",
+            "name": "PH",
+            "type": "url",
+            "url": "https://www.tiktok.com/@christinanguyen86"
+         }, {
+            "date_added": "13436951383682548",
+            "date_last_used": "0",
+            "guid": "3ac5b459-57f1-4161-b1fb-dd8ccbc8b8a2",
+            "id": "54",
+            "name": "Chuyên Viên IT - Tập Đoàn Cơ Khí Công Nghệ Cao SIBA, Hồ Chí Minh, CNTT - Phần mềm | Việc Làm, Tìm Việc, Tuyển Dụng, Tìm Việc Làm | CareerLink.vn",
+            "type": "url",
+            "url": "https://www.careerlink.vn/tim-viec-lam/chuyen-vien-it/3624764?utm_medium=similar_jobs&utm_source=site"
+         }, {
+            "date_added": "13436951391966804",
+            "date_last_used": "0",
+            "guid": "d2bcc77f-84ac-4b34-a250-b21e3933b572",
+            "id": "55",
+            "name": "Chuyên Viên IT - CÔNG TY TNHH VẬN TẢI VIỆT NHẬT, Hồ Chí Minh, CNTT - Phần mềm | Việc Làm, Tìm Việc, Tuyển Dụng, Tìm Việc Làm | CareerLink.vn",
+            "type": "url",
+            "url": "https://www.careerlink.vn/tim-viec-lam/chuyen-vien-it/3653183?area_code=HCM&source=site"
+         }, {
+            "date_added": "13436976527525512",
+            "date_last_used": "0",
+            "guid": "326f2484-197c-4347-a89c-6f354a414f8e",
+            "id": "56",
+            "name": "Nguyenphuonghangfc11111 (@nguyenphuonghangfc111111) | TikTok",
+            "type": "url",
+            "url": "https://www.tiktok.com/@nguyenphuonghangfc111111"
+         } ],
+         "date_added": "13441254310485106",
+         "date_last_used": "0",
+         "date_modified": "13436976527525512",
+         "guid": "0bc5d13f-2cba-5d74-951f-3f233fe6c908",
+         "id": "1",
+         "name": "Bookmarks bar",
+         "type": "folder"
+      },
+      "other": {
+         "children": [ {
+            "date_added": "13410513310623994",
+            "date_last_used": "0",
+            "guid": "6a0cadb6-8908-4d86-ac73-bf5ecd4b4c4e",
+            "id": "6",
+            "name": "Trình tải xuống video YouTube miễn phí 2025 - 4K &amp; 1080p, không có quảng cáo",
+            "type": "url",
+            "url": "https://www.clipto.com/vi/media-downloader/youtube-downloader"
+         }, {
+            "date_added": "13411484655375359",
+            "date_last_used": "0",
+            "guid": "525c7e8a-2445-4444-8abb-e27907c80f3c",
+            "id": "7",
+            "name": "GitHub - NamNobi-Desktop/RTL8720DN-BW16-Deauther-BIN: Đây là tập hợp của các phiên bản Deauther của mạch BW16 phiên bản Tiếng Việt và được tối ưu hóa cũng như nâng cấp theo thời gian dựa trên các bản Ver x.y.z , tất cả các bản Deauther trong đây điều là VietSub nên rất dễ dùng và thao tác cho người Việt. Nếu có bất kỳ thắc mắc bạn nên xem toàn bộ nội dung trong README và hiện hệ với mình ở phần dưới !",
+            "type": "url",
+            "url": "https://github.com/NamNobi-Desktop/RTL8720DN-BW16-Deauther-BIN?tab=readme-ov-file"
+         }, {
+            "date_added": "13411990096424919",
+            "date_last_used": "0",
+            "guid": "d89398fb-aed9-4922-8ebe-538385933447",
+            "id": "8",
+            "name": "centuraic.com/#/pages/mine/detail?title=TikTok&account=869990493&url=https%3A%2F%2Fwww.tiktok.com%2F%40viietnamnews%2Fvideo%2F7584329763469233429&amount=1&idw=2007729467928776704&id=48316",
+            "type": "url",
+            "url": "https://centuraic.com/#/pages/tab/mine"
+         }, {
+            "date_added": "13414261236679713",
+            "date_last_used": "0",
+            "guid": "f1aa283b-7a85-4cd1-8a2b-da69c5fae062",
+            "id": "9",
+            "name": "E-Learning - Trường Đại học Thủ Dầu Một: Tất cả các khoá học",
+            "type": "url",
+            "url": "https://elearning.tdmu.edu.vn/course/index.php?categoryid=2135&browse=courses&perpage=20&page=3"
+         }, {
+            "date_added": "13418723828513387",
+            "date_last_used": "0",
+            "guid": "711bae47-0669-4208-bccc-dfe82ba1fee8",
+            "id": "10",
+            "name": "api grod",
+            "type": "url",
+            "url": "https://console.groq.com/keys"
+         }, {
+            "date_added": "13418816879083952",
+            "date_last_used": "0",
+            "guid": "c398d2b2-aaa2-47d0-9ceb-b5a67761cd5b",
+            "id": "11",
+            "name": "nguyendaithanh2805/HeThongHoTroVaQuanLyPhongKham",
+            "type": "url",
+            "url": "https://github.com/nguyendaithanh2805/HeThongHoTroVaQuanLyPhongKham"
+         }, {
+            "date_added": "13420295717358760",
+            "date_last_used": "0",
+            "guid": "82369e36-c077-4253-8f1c-b7d5eb25d117",
+            "id": "12",
+            "name": "yt",
+            "type": "url",
+            "url": "https://www.youtube.com/shorts/KwqSktwNiKI"
+         } ],
+         "date_added": "13441254310485106",
+         "date_last_used": "0",
+         "date_modified": "13420295717358760",
+         "guid": "82b081ec-3dd3-529c-8475-ab6c344590dd",
+         "id": "2",
+         "name": "Other bookmarks",
+         "type": "folder"
+      },
+      "synced": {
+         "children": [  ],
+         "date_added": "13441254310485106",
+         "date_last_used": "0",
+         "date_modified": "0",
+         "guid": "4cf2e351-0e85-532b-bb37-df045d8f8d0f",
+         "id": "3",
+         "name": "Mobile bookmarks",
+         "type": "folder"
+      }
+   },
+   "version": 1
+}

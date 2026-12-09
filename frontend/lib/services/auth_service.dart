@@ -1,0 +1,487 @@
+import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+class AuthException implements Exception {
+  const AuthException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class AuthService {
+  // For Android emulator use 10.0.2.2. Flutter Web local uses 127.0.0.1.
+  static const apiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://127.0.0.1:3000/api',  // ✅ Fixed for Flutter Web on Chrome
+  );
+  static const _storage = FlutterSecureStorage();
+  static String? _sessionTokenFallback;
+
+  Future<Map<String, dynamic>> _post(
+      String path, Map<String, dynamic> data) async {
+    http.Response response;
+    try {
+      response = await http
+          .post(
+            Uri.parse('$apiBaseUrl$path'),
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode(data),
+          )
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {
+      throw const AuthException('Không thể kết nối máy chủ. Vui lòng thử lại.');
+    }
+    final body = _decodeBody(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw AuthException(body['message'] as String? ?? 'Yêu cầu thất bại.');
+    }
+    final token = body['token'];
+    if (token is String && token.isNotEmpty) {
+      // A storage/plugin failure in Flutter Web must not cancel a valid login
+      // before the caller can navigate to the dashboard.
+      try {
+        await _storage
+            .write(key: 'access_token', value: token)
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {
+        _sessionTokenFallback = token;
+      }
+    }
+    return body;
+  }
+
+  Future<Map<String, dynamic>> login({
+    required String email,
+    required String password,
+  }) async =>
+      (await _post('/auth/login', {
+        'email': email.trim(),
+        'password': password,
+      }))['user'] as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> register({
+    required String fullName,
+    required String email,
+    required String password,
+    required String phone,
+    Map<String, String>? driverApplication,
+    bool registerAsAdmin = false,
+  }) async =>
+      (await _post('/auth/register', {
+        'fullName': fullName.trim(),
+        'email': email.trim(),
+        'password': password,
+        'phone': phone.trim(),
+        if (driverApplication != null) 'driverApplication': driverApplication,
+        if (registerAsAdmin) 'registerAsAdmin': true,
+      }))['user'] as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> currentUser() async {
+    final token = await readToken();
+    if (token == null || token.isEmpty) {
+      throw const AuthException('Phiên đăng nhập đã kết thúc.');
+    }
+    try {
+      final response = await http.get(
+        Uri.parse('$apiBaseUrl/auth/me'),
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token'
+        },
+      ).timeout(const Duration(seconds: 15));
+      final body = _decodeBody(response.body);
+      if (response.statusCode != 200) {
+        await logout();
+        throw AuthException(
+            body['message'] as String? ?? 'Phiên đăng nhập hết hạn.');
+      }
+      return body['user'] as Map<String, dynamic>;
+    } on AuthException {
+      rethrow;
+    } catch (_) {
+      throw const AuthException('Không thể tải thông tin tài khoản.');
+    }
+  }
+
+  Future<Map<String, dynamic>> updateProfile({
+    required String fullName,
+    required String phone,
+    required String addressLine,
+    required String ward,
+    required String city,
+    required String note,
+  }) async {
+    final token = await readToken();
+    if (token == null || token.isEmpty) {
+      throw const AuthException('Phiên đăng nhập đã kết thúc.');
+    }
+    try {
+      final response = await http
+          .patch(
+            Uri.parse('$apiBaseUrl/auth/profile'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'fullName': fullName.trim(),
+              'phone': phone.trim(),
+              'addressLine': addressLine.trim(),
+              'ward': ward.trim(),
+              'city': city.trim(),
+              'note': note.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final body = _decodeBody(response.body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw AuthException(
+            body['message'] as String? ?? 'Không thể cập nhật hồ sơ.');
+      }
+      return body['user'] as Map<String, dynamic>;
+    } on AuthException {
+      rethrow;
+    } catch (_) {
+      throw const AuthException('Không thể kết nối máy chủ để cập nhật hồ sơ.');
+    }
+  }
+
+  Future<Map<String, dynamic>> _request(String method, String path,
+      {Map<String, dynamic>? data}) async {
+    final token = await readToken();
+    if (token == null || token.isEmpty)
+      throw const AuthException('Phiên đăng nhập đã kết thúc.');
+    try {
+      final uri = Uri.parse('$apiBaseUrl$path');
+      final headers = {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token'
+      };
+      late http.Response response;
+      if (method == 'GET')
+        response = await http
+            .get(uri, headers: headers)
+            .timeout(const Duration(seconds: 15));
+      else if (method == 'POST')
+        response = await http
+            .post(uri, headers: headers, body: jsonEncode(data ?? {}))
+            .timeout(const Duration(seconds: 15));
+      else if (method == 'PATCH')
+        response = await http
+            .patch(uri, headers: headers, body: jsonEncode(data ?? {}))
+            .timeout(const Duration(seconds: 15));
+      else
+        response = await http
+            .delete(uri, headers: headers)
+            .timeout(const Duration(seconds: 15));
+      final body = _decodeBody(response.body);
+      if (response.statusCode < 200 || response.statusCode >= 300)
+        throw AuthException(body['message'] as String? ?? 'Yêu cầu thất bại.');
+      return body;
+    } on AuthException {
+      rethrow;
+    } catch (_) {
+      throw const AuthException('Không thể kết nối máy chủ.');
+    }
+  }
+
+  Future<Map<String, dynamic>> forgotPassword(String email) async {
+    try {
+      final response = await http
+          .post(Uri.parse('$apiBaseUrl/auth/forgot-password'),
+              headers: const {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+              },
+              body: jsonEncode({'email': email.trim()}))
+          .timeout(const Duration(seconds: 15));
+      final body = _decodeBody(response.body);
+      if (response.statusCode < 200 || response.statusCode >= 300)
+        throw AuthException(
+            body['message'] as String? ?? 'Không thể gửi yêu cầu.');
+      return body;
+    } on AuthException {
+      rethrow;
+    } catch (_) {
+      throw const AuthException('Không thể kết nối máy chủ.');
+    }
+  }
+
+  Future<void> changePassword(
+          String currentPassword, String newPassword) async =>
+      _request('POST', '/auth/change-password', data: {
+        'currentPassword': currentPassword,
+        'newPassword': newPassword
+      });
+  Future<void> resetPassword(String token, String newPassword) async {
+    try {
+      final response = await http
+          .post(Uri.parse('$apiBaseUrl/auth/reset-password'),
+              headers: const {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+              },
+              body: jsonEncode(
+                  {'token': token.trim(), 'newPassword': newPassword}))
+          .timeout(const Duration(seconds: 15));
+      final body = _decodeBody(response.body);
+      if (response.statusCode < 200 || response.statusCode >= 300)
+        throw AuthException(
+            body['message'] as String? ?? 'Không thể đặt lại mật khẩu.');
+    } on AuthException {
+      rethrow;
+    } catch (_) {
+      throw const AuthException('Không thể kết nối máy chủ.');
+    }
+  }
+
+  Future<List<dynamic>> addresses() async =>
+      (await _request('GET', '/addresses'))['addresses'] as List<dynamic>;
+  Future<void> addAddress(Map<String, dynamic> address) async {
+    await _request('POST', '/addresses', data: address);
+  }
+
+  Future<void> updateAddress(int id, Map<String, dynamic> address) async {
+    await _request('PATCH', '/addresses/$id', data: address);
+  }
+
+  Future<void> deleteAddress(int id) async {
+    await _request('DELETE', '/addresses/$id');
+  }
+
+  Future<void> setDefaultAddress(int id) async {
+    await _request('PATCH', '/addresses/$id/default');
+  }
+
+  Future<void> applyAsDriver(Map<String, dynamic> application) async {
+    await _request('POST', '/driver/applications', data: application);
+  }
+
+  Future<Map<String, dynamic>> myDriverApplication() async =>
+      _request('GET', '/driver/application');
+  Future<Map<String, dynamic>> driverProfile() async =>
+      (await _request('GET', '/driver/profile'))['profile']
+          as Map<String, dynamic>;
+  Future<List<dynamic>> driverVehicles() async =>
+      (await _request('GET', '/driver/vehicles'))['vehicles'] as List<dynamic>;
+  Future<List<dynamic>> driverActivity() async =>
+      (await _request('GET', '/driver/activity'))['orders'] as List<dynamic>;
+  Future<void> registerVehicle(Map<String, dynamic> vehicle) async {
+    await _request('POST', '/driver/vehicles', data: vehicle);
+  }
+
+  Future<void> updateVehicle(int id, Map<String, dynamic> vehicle) async {
+    await _request('PATCH', '/driver/vehicles/$id', data: vehicle);
+  }
+
+  Future<void> setDriverAvailability(bool available) async {
+    await _request('PATCH', '/driver/availability',
+        data: {'available': available});
+  }
+
+  Future<void> updateDriverLocation(
+      double latitude, double longitude, double accuracyMeters) async {
+    await _request('PATCH', '/driver/location', data: {
+      'latitude': latitude,
+      'longitude': longitude,
+      'accuracyMeters': accuracyMeters,
+    });
+  }
+
+  Future<List<dynamic>> driverOffers() async =>
+      (await _request('GET', '/driver/offers'))['offers'] as List<dynamic>;
+
+  Future<void> acceptDriverOffer(int orderId) async {
+    await _request('POST', '/driver/offers/$orderId/accept');
+  }
+
+  Future<void> rejectDriverOffer(int orderId, String reason) async {
+    await _request('POST', '/driver/offers/$orderId/reject',
+        data: {'reason': reason});
+  }
+
+  Future<void> cancelDriverOrder(int orderId, String reason) async {
+    await _request('POST', '/driver/orders/$orderId/cancel',
+        data: {'reason': reason});
+  }
+
+  Future<void> cancelCustomerOrder(int orderId, String reason) async {
+    await _request('PATCH', '/orders/$orderId/cancel',
+        data: {'reason': reason});
+  }
+
+  Future<Map<String, dynamic>> advanceDriverOrder(int orderId) async =>
+      _request('POST', '/driver/orders/$orderId/status');
+
+  Future<Map<String, dynamic>> registerBusiness(
+          Map<String, dynamic> business) async =>
+      _request('POST', '/businesses', data: business);
+  Future<List<dynamic>> sessions() async =>
+      (await _request('GET', '/auth/sessions'))['sessions'] as List<dynamic>;
+  Future<void> logoutOtherSessions() async {
+    await _request('POST', '/auth/logout-others');
+  }
+
+  Future<List<dynamic>> pendingDriverApplications() async =>
+      (await _request('GET', '/admin/driver-applications'))['applications']
+          as List<dynamic>;
+  Future<Map<String, dynamic>> adminOverview(int days) =>
+      _request('GET', '/admin/overview?days=$days');
+
+  Future<Map<String, dynamic>> adminRecords(
+    String dataset, int page, String query, String status,
+  ) {
+    final params = Uri(queryParameters: {
+      'page': '$page', 'q': query, 'status': status,
+    }).query;
+    return _request('GET', '/admin/records/$dataset?$params');
+  }
+
+  Future<Map<String, dynamic>> adminRecordDetail(String dataset, Object id) =>
+      _request('GET', '/admin/$dataset/${Uri.encodeComponent('$id')}');
+
+  Future<List<dynamic>> adminUsers() async =>
+      (await _request('GET', '/admin/users'))['users'] as List<dynamic>;
+  Future<void> setAccountStatus(int id, String status, String reason) async {
+    await _request('PATCH', '/admin/users/$id/status',
+        data: {'status': status, 'reason': reason});
+  }
+
+  Future<void> reviewDriverApplication(
+      int id, String status, String note) async {
+    await _request('PATCH', '/admin/driver-applications/$id/review',
+        data: {'status': status, 'reviewNote': note});
+  }
+
+  Future<List<dynamic>> adminVehicles() async =>
+      (await _request('GET', '/admin/vehicles'))['vehicles'] as List<dynamic>;
+  Future<void> reviewVehicle(int id, String status, String note) async {
+    await _request('PATCH', '/admin/vehicles/$id/review',
+        data: {'status': status, 'reviewNote': note});
+  }
+
+  Future<List<dynamic>> myBusinesses() async =>
+      (await _request('GET', '/businesses/me'))['businesses'] as List<dynamic>;
+
+  Future<List<dynamic>> deliveryServices(String city, double weightKg) async {
+    final query = Uri(queryParameters: {
+      'city': city.trim(),
+      'weightKg': weightKg.toString()
+    }).query;
+    return (await _request('GET', '/services?$query'))['services']
+        as List<dynamic>;
+  }
+
+  Future<Map<String, dynamic>> geocodeDeliveryAddress(String address) =>
+      _request('POST', '/locations/geocode', data: {'address': address});
+
+  Future<Map<String, dynamic>> quoteDelivery(
+          Map<String, dynamic> request) async =>
+      _request('POST', '/services/quotes', data: request);
+
+  Future<Map<String, dynamic>> estimateDelivery(Map<String, dynamic> request) =>
+      _request('POST', '/services/estimate', data: request);
+
+  Future<Map<String, dynamic>> adminPricing() async =>
+      _request('GET', '/services/admin');
+
+  Future<void> createDeliveryService(Map<String, dynamic> service) async {
+    await _request('POST', '/services/admin/services', data: service);
+  }
+
+  Future<void> updateDeliveryService(
+      int id, Map<String, dynamic> service) async {
+    await _request('PATCH', '/services/admin/services/$id', data: service);
+  }
+
+  Future<void> addProhibitedGood(String name, String keyword) async {
+    await _request('POST', '/services/admin/prohibited-goods',
+        data: {'name': name, 'keyword': keyword});
+  }
+
+  Future<void> addDiscount(Map<String, dynamic> discount) async {
+    await _request('POST', '/services/admin/discounts', data: discount);
+  }
+
+  Future<Map<String, dynamic>> orders(
+      {int page = 1, int limit = 20, String? status}) async {
+    final params = <String, String>{
+      'page': page.toString(),
+      'limit': limit.toString(),
+      if (status != null && status.isNotEmpty && status != 'all')
+        'status': status,
+    };
+    final query = Uri(queryParameters: params).query;
+    return _request('GET', '/orders?$query');
+  }
+
+  Future<Map<String, dynamic>> orderDetail(int orderId) async =>
+      _request('GET', '/orders/$orderId');
+
+  Future<List<dynamic>> orderTransitions(int orderId) async =>
+      (await _request('GET', '/orders/$orderId/transitions'))['transitions']
+          as List<dynamic>;
+
+  Future<List<dynamic>> orderNotes(int orderId) async =>
+      (await _request('GET', '/orders/$orderId/notes'))['notes']
+          as List<dynamic>;
+
+  Future<Map<String, dynamic>> createOrder(Map<String, dynamic> payload) async =>
+      _request('POST', '/orders', data: payload);
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // WALLET APIs
+  // ═══════════════════════════════════════════════════════════════════════════
+  Future<Map<String, dynamic>> getWallet() async =>
+      _request('GET', '/wallet');
+
+  Future<Map<String, dynamic>> createDeposit(double amount) async =>
+      _request('POST', '/wallet/deposit', data: {'amount': amount});
+
+  Future<Map<String, dynamic>> getWalletTransactions({int page = 1, int limit = 20}) async {
+    final query = Uri(queryParameters: {
+      'page': page.toString(),
+      'limit': limit.toString(),
+    }).query;
+    return _request('GET', '/wallet/transactions?$query');
+  }
+
+  Map<String, dynamic> _decodeBody(String source) {
+    try {
+      return jsonDecode(source) as Map<String, dynamic>;
+    } catch (_) {
+      throw const AuthException('Máy chủ trả về dữ liệu không hợp lệ.');
+    }
+  }
+
+  Future<void> logout() async {
+    final token = await readToken();
+    if (token != null && token.isNotEmpty) {
+      try {
+        await http.post(Uri.parse('$apiBaseUrl/auth/logout'), headers: {
+          'Authorization': 'Bearer $token'
+        }).timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
+    _sessionTokenFallback = null;
+    try {
+      await _storage.delete(key: 'access_token');
+    } catch (_) {
+      // The in-memory fallback is already cleared for this app session.
+    }
+  }
+
+  Future<String?> readToken() async {
+    try {
+      return await _storage.read(key: 'access_token') ?? _sessionTokenFallback;
+    } catch (_) {
+      return _sessionTokenFallback;
+    }
+  }
+}

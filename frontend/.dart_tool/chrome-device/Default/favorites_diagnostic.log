@@ -1,0 +1,67 @@
+2026-12-09 01:45:10.637: [INFO] CurrentProfilePath: C:\Users\Admin\AppData\Local\Temp\flutter_tools.e06f66d4\flutter_tools_chrome_device.56210438\Default
+2026-12-09 01:45:10.637: [INFO] Profiles total count: 1
+2026-12-09 01:45:10.637: [INFO] Profile: name=Your Chrome path=C:\Users\Admin\AppData\Local\Temp\flutter_tools.e06f66d4\flutter_tools_chrome_device.56210438\Default lastActive=null
+2026-12-09 01:45:10.637: [INFO] LastUsedProfileDir: C:\Users\Admin\AppData\Local\Temp\flutter_tools.e06f66d4\flutter_tools_chrome_device.56210438\Default
+2026-12-09 01:45:10.637: [INFO] VisibilityChanged: 0
+2026-12-09 01:45:10.689: [INFO] OnDoneLoading sync enabled: 0
+2026-12-09 01:45:10.689: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-09 01:45:10.689: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-09 01:45:10.689: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-09 01:45:10.747: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 0
+2026-12-09 01:45:14.162: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 0
+2026-12-09 01:45:14.167: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 3
+2026-12-09 01:45:14.170: [INFO] Primary account changed.
+2026-12-09 01:45:14.170: [INFO] OnPrimaryAccountChanged PrimaryAccountChangeEvent::Type::kSet
+2026-12-09 01:45:14.180: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 3
+2026-12-09 01:45:19.794: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.794: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.794: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.794: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.794: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.794: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.795: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.795: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.795: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.795: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.795: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.795: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.796: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.796: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.796: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.796: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.796: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.797: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.797: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.797: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.797: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.798: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.798: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.798: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.798: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.798: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.799: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.799: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.799: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.799: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.799: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.800: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.800: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.800: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.800: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.800: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.801: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.801: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.801: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.801: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.801: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.802: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.802: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.802: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.802: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.802: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.802: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.802: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.803: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.803: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:19.803: [INFO] BookmarkNodeAdded, ABU: 0
+2026-12-09 01:45:29.142: [INFO] Sync initialization duration: 14801ms

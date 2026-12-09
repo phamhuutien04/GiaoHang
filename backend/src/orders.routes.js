@@ -1,0 +1,822 @@
+const express = require('express');
+const db = require('./db');
+const { requireAuth } = require('./middleware/require-auth');
+const { authorize } = require('./middleware/authorize');
+const OrderService = require('./services/order.service');
+const DriverMatchingService = require('./services/driver-matching.service');
+const { packageFees } = require('./services/package-fees');
+const router = express.Router();
+
+/**
+ * PHASE 6: ORDER MANAGEMENT FOR CUSTOMERS
+ * 
+ * Tính năng chính:
+ * - Khách hàng tạo đơn hàng
+ * - Xem chi tiết đơn hàng
+ * - Xem danh sách đơn hàng
+ * - Tìm kiếm đơn hàng
+ * - Hủy đơn hàng
+ * - Xem lịch sử trạng thái
+ * 
+ * Endpoints:
+ * POST /api/orders - Tạo đơn hàng mới
+ * GET /api/orders - Danh sách đơn hàng
+ * GET /api/orders/:id - Chi tiết đơn hàng
+ * GET /api/orders/search/:query - Tìm kiếm đơn hàng
+ * PATCH /api/orders/:id/cancel - Hủy đơn hàng
+ */
+
+/**
+ * Bản đồ chuyển trạng thái hợp lệ
+ */
+const VALID_TRANSITIONS = {
+  'pending_assignment': ['cancelled', 'searching_driver'],
+  'searching_driver': ['cancelled', 'driver_proposed', 'pending_assignment'],
+  'driver_proposed': ['cancelled', 'driver_assigned', 'searching_driver'],
+  'driver_assigned': ['cancelled', 'driver_accepted', 'driver_proposed'],
+  'driver_accepted': ['cancelled', 'pickup_in_progress'],
+  'pickup_in_progress': ['cancelled', 'picked_up'],
+  'picked_up': ['delivery_in_progress'],
+  'delivery_in_progress': ['delivery_failed', 'delivered'],
+  'delivery_failed': ['cancelled', 'delivery_in_progress'],
+  'delivered': [],
+  'cancelled': []
+};
+
+/**
+ * Trạng thái có thể hủy
+ */
+const CANCELLABLE_STATUSES = [
+  'pending_assignment',
+  'searching_driver',
+  'driver_proposed',
+  'driver_assigned',
+  'driver_accepted'
+];
+
+/**
+ * Kiểm tra dữ liệu tạo đơn hàng
+ */
+function validateOrderData(data) {
+  const errors = [];
+  
+  if (!data.sender_id) errors.push('sender_id (ID người gửi) bắt buộc');
+  if (!data.recipient_id) errors.push('recipient_id (ID người nhận) bắt buộc');
+  if (!data.service_id) errors.push('service_id (ID dịch vụ) bắt buộc');
+  if (!data.pickup_address_id) errors.push('pickup_address_id (ID địa chỉ lấy hàng) bắt buộc');
+  if (!data.delivery_address_id) errors.push('delivery_address_id (ID địa chỉ giao hàng) bắt buộc');
+  
+  if (!data.items || !Array.isArray(data.items) || data.items.length === 0) {
+    errors.push('Đơn hàng phải có ít nhất 1 mục hàng');
+  } else {
+    data.items.forEach((item, idx) => {
+      if (!item.name && !item.description) {
+        errors.push(`Mục ${idx + 1}: cần có tên hoặc mô tả`);
+      }
+      if (typeof item.quantity !== 'number' || item.quantity <= 0) {
+        errors.push(`Mục ${idx + 1}: số lượng phải là số dương`);
+      }
+      if (item.unit_price === undefined || typeof item.unit_price !== 'number') {
+        errors.push(`Mục ${idx + 1}: giá đơn vị không hợp lệ`);
+      }
+    });
+  }
+  
+  if (typeof data.total_price !== 'number' || data.total_price <= 0) {
+    errors.push('Tổng giá phải là số dương');
+  }
+  
+  if (data.weight && typeof data.weight !== 'number') {
+    errors.push('Cân nặng phải là số');
+  }
+  
+  return errors;
+}
+
+/**
+ * POST /api/orders - TẠO ĐƠN HÀNG MỚI
+ * Body: { sender_id, recipient_id, service_id, pickup_address_id, delivery_address_id, description, weight, items, total_price, base_price, additional_charges }
+ * 
+ * Quy tắc:
+ * - Khách hàng chỉ có thể tạo đơn cho chính mình hoặc như người gửi
+ * - Phải xác thực địa chỉ thuộc về người gửi/nhận
+ * - Dịch vụ phải tồn tại và hoạt động
+ * - Tạo số đơn duy nhất theo format: SM-{YYYYMMDD}-{SEQ}-{RANDOM}
+ */
+router.post('/', requireAuth, async (req, res, next) => {
+  if (req.auth.role === 'admin') {
+    return res.status(403).json({ message: 'Tài khoản quản trị chỉ dùng để quản lý đơn hàng.' });
+  }
+  try {
+    // Current create-order UI uses a server-generated quote and supports
+    // manually entered recipient addresses. Keep the legacy payload below for
+    // older clients, but handle the quote-based contract first.
+    if (req.body.quoteId || req.body.addressOnly === true) {
+      const {
+        quoteId,
+        pickupAddressId = null,
+        deliveryAddressId = null,
+        pickupName,
+        pickupAddress,
+        deliveryName,
+        deliveryAddress,
+        package: pkg
+      } = req.body;
+
+      const cleanPickupAddress = typeof pickupAddress === 'string' ? pickupAddress.trim() : '';
+      const cleanDeliveryAddress = typeof deliveryAddress === 'string' ? deliveryAddress.trim() : '';
+      if (!cleanPickupAddress || !cleanDeliveryAddress ||
+          cleanPickupAddress.length > 255 || cleanDeliveryAddress.length > 255) {
+        return res.status(400).json({ message: 'Địa chỉ lấy và giao hàng bắt buộc' });
+      }
+
+      let quote;
+      if (quoteId) {
+        [[quote]] = await db.execute(
+        `SELECT * FROM delivery_quotes
+         WHERE quote_code = ? AND user_id = ? AND expires_at > NOW()
+         LIMIT 1`,
+        [quoteId, req.auth.sub]
+        );
+        if (!quote) {
+          return res.status(404).json({ message: 'Báo giá không tồn tại hoặc đã hết hạn. Vui lòng tính giá lại.' });
+        }
+      } else {
+        if (req.auth.role !== 'customer') {
+          return res.status(403).json({ message: 'Chức năng này dành cho khách hàng.' });
+        }
+        const city = typeof req.body.city === 'string' ? req.body.city.trim() : '';
+        const { serviceType } = req.body;
+        const weight = Number(pkg?.weightKg);
+        const description = typeof pkg?.description === 'string' ? pkg.description.trim() : '';
+        const dimensions = [pkg?.lengthCm, pkg?.widthCm, pkg?.heightCm].map(Number);
+        if (!city || city.length > 100 || !['standard', 'express', 'overnight'].includes(serviceType) ||
+            !Number.isFinite(weight) || weight <= 0 || weight > 2000 ||
+            description.length < 2 || description.length > 500 ||
+            dimensions.some(side => !Number.isFinite(side) || side <= 0 || side > 2000)) {
+          return res.status(400).json({ message: 'Vui lòng kiểm tra thông tin kiện hàng và khu vực.' });
+        }
+        const [[service]] = await db.execute(
+          'SELECT * FROM service_pricing WHERE is_active=1 AND LOWER(city)=LOWER(?) AND service_type=? AND ? BETWEEN min_weight_kg AND max_weight_kg ORDER BY base_fee, id LIMIT 1',
+          [city, serviceType, weight],
+        );
+        if (!service) return res.status(409).json({ message: `Chưa có bảng giá phù hợp tại ${city}.` });
+        const [banned] = await db.execute('SELECT name, keyword FROM prohibited_goods WHERE is_active=1');
+        const matched = banned.find(item =>
+          description.toLocaleLowerCase('vi').includes(String(item.keyword).toLocaleLowerCase('vi')));
+        if (matched) {
+          return res.status(422).json({ message: `Hàng hóa không nhận vận chuyển: ${matched.name}.` });
+        }
+        const fees = packageFees(service, weight, dimensions);
+        quote = {
+          service_id: service.id,
+          quoted_amount: fees.baseFee + fees.weightFee + fees.serviceSurcharge + fees.bulkySurcharge,
+          pickup_latitude: null, pickup_longitude: null,
+          delivery_latitude: null, delivery_longitude: null,
+          package_data: { description, weightKg: weight },
+        };
+      }
+
+      const packageData = typeof quote.package_data === 'string'
+        ? JSON.parse(quote.package_data)
+        : (quote.package_data || {});
+      const description = String(pkg?.description || packageData.description || '').trim();
+      const weight = Number(pkg?.weightKg || packageData.weightKg || quote.chargeable_weight_kg);
+      const orderNumber = await OrderService.generateOrderNumber();
+
+      const [orderResult] = await db.execute(
+        `INSERT INTO orders (
+          order_code, customer_user_id, created_by_user_id,
+          pickup_contact_name, pickup_contact_phone, pickup_address,
+          pickup_latitude, pickup_longitude,
+          delivery_contact_name, delivery_contact_phone, delivery_address,
+          delivery_latitude, delivery_longitude,
+          package_description, package_weight_kg, delivery_fee,
+          sender_user_id, service_id, pickup_address_id, delivery_address_id,
+          base_price, additional_charges, total_price,
+          status, current_status, version, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending', 'pending_assignment', 1, NOW())`,
+        [
+          orderNumber, req.auth.sub, req.auth.sub,
+          String(pickupName || 'Người gửi').trim(), '', cleanPickupAddress,
+          quote.pickup_latitude, quote.pickup_longitude,
+          String(deliveryName || 'Người nhận').trim(), '', cleanDeliveryAddress,
+          quote.delivery_latitude, quote.delivery_longitude,
+          description || null, Number.isFinite(weight) ? weight : null, quote.quoted_amount,
+          req.auth.sub, quote.service_id, pickupAddressId || null, deliveryAddressId || null,
+          quote.quoted_amount, quote.quoted_amount
+        ]
+      );
+
+      const orderId = orderResult.insertId;
+      if (description) {
+        await db.execute(
+          `INSERT INTO order_items (order_id, description, quantity, unit_weight_kg)
+           VALUES (?, ?, 1, ?)`,
+          [orderId, description.slice(0, 255), Number.isFinite(weight) ? weight : null]
+        );
+      }
+      await db.execute(
+        `INSERT INTO order_status_transitions
+          (order_id, from_status, to_status, changed_by, changed_by_role, reason, created_at)
+         VALUES (?, NULL, 'pending_assignment', ?, 'customer', 'Đơn hàng được tạo', NOW())`,
+        [orderId, req.auth.sub]
+      );
+
+      const matchedDriver = quoteId ? await DriverMatchingService.proposeNearestDriver(orderId) : null;
+
+      return res.status(201).json({
+        message: 'Đơn hàng được tạo thành công',
+        order: {
+          id: orderId,
+          order_number: orderNumber,
+          total_price: Number(quote.quoted_amount),
+          current_status: quoteId
+            ? (matchedDriver ? 'driver_proposed' : 'searching_driver')
+            : 'pending_assignment',
+          matched_driver: matchedDriver
+        }
+      });
+    }
+
+    const { sender_id, recipient_id, service_id, pickup_address_id, delivery_address_id, description, weight, items, total_price, base_price, additional_charges } = req.body;
+    
+    // Kiểm tra dữ liệu
+    const errors = validateOrderData({ sender_id, recipient_id, service_id, pickup_address_id, delivery_address_id, items, total_price });
+    if (errors.length > 0) {
+      return res.status(400).json({ message: 'Lỗi xác thực dữ liệu', errors });
+    }
+
+    // Khách hàng chỉ có thể tạo đơn cho chính mình
+    const customer_user_id = req.auth.sub;
+    if (sender_id !== customer_user_id) {
+      return res.status(403).json({ message: 'Bạn chỉ có thể tạo đơn hàng cho chính mình' });
+    }
+
+    // Xác thực địa chỉ lấy hàng
+    const [[senderAddr]] = await db.execute(
+      'SELECT id FROM addresses WHERE id = ? AND user_id = ? LIMIT 1',
+      [pickup_address_id, sender_id]
+    );
+    if (!senderAddr) {
+      return res.status(400).json({ message: 'Địa chỉ lấy hàng không hợp lệ' });
+    }
+
+    // Xác thực địa chỉ giao hàng
+    const [[recipientAddr]] = await db.execute(
+      'SELECT id FROM addresses WHERE id = ? AND user_id = ? LIMIT 1',
+      [delivery_address_id, recipient_id]
+    );
+    if (!recipientAddr) {
+      return res.status(400).json({ message: 'Địa chỉ giao hàng không hợp lệ' });
+    }
+
+    // Xác thực dịch vụ
+    const [[service]] = await db.execute(
+      'SELECT id, base_fee FROM service_pricing WHERE id = ? AND is_active = 1 LIMIT 1',
+      [service_id]
+    );
+    if (!service) {
+      return res.status(400).json({ message: 'Dịch vụ không hợp lệ' });
+    }
+
+    // Tạo số đơn duy nhất
+    const order_number = await OrderService.generateOrderNumber();
+
+    // Tạo đơn hàng
+    const [orderResult] = await db.execute(
+      `INSERT INTO orders (
+        order_code, order_number, customer_user_id, created_by_user_id,
+        sender_user_id, recipient_user_id, service_id,
+        pickup_address_id, delivery_address_id,
+        package_description, package_weight_kg,
+        base_price, additional_charges, total_price,
+        current_status, version, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+      [
+        order_number, order_number, customer_user_id, customer_user_id,
+        sender_id, recipient_id, service_id,
+        pickup_address_id, delivery_address_id,
+        description || null, weight || null,
+        base_price || service.base_fee || 0, 
+        additional_charges || 0, 
+        total_price || service.base_fee || 0,
+        'pending_assignment',
+        1
+      ]
+    );
+
+    const order_id = orderResult.insertId;
+
+    // Thêm các mục hàng
+    for (const item of items) {
+      await db.execute(
+        `INSERT INTO order_items (order_id, description, quantity, unit_price, total_item_price, created_at)
+         VALUES (?, ?, ?, ?, ?, NOW())`,
+        [order_id, item.name || item.description, item.quantity || 1, item.unit_price || 0, (item.quantity || 1) * (item.unit_price || 0)]
+      );
+    }
+
+    // Ghi lại chuyển đổi trạng thái
+    await db.execute(
+      `INSERT INTO order_status_transitions (order_id, from_status, to_status, changed_by, changed_by_role, reason, created_at)
+       VALUES (?, NULL, ?, ?, ?, ?, NOW())`,
+      [order_id, 'pending_assignment', customer_user_id, 'customer', 'Đơn hàng được tạo']
+    );
+
+    return res.status(201).json({
+      message: 'Đơn hàng được tạo thành công',
+      order: {
+        id: order_id,
+        order_number: order_number,
+        total_price: total_price,
+        current_status: 'pending_assignment',
+        created_at: new Date().toISOString()
+      }
+    });
+
+  } catch (error) {
+    console.error('Lỗi tạo đơn hàng:', error);
+    return next(error);
+  }
+});
+
+/**
+ * GET /api/orders - DANH SÁCH ĐƠN HÀNG
+ * Query: page=1, limit=20, status=pending_assignment, search=SM-
+ * 
+ * Chỉ trả về đơn hàng của khách hàng hiện tại
+ */
+router.get('/', requireAuth, async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, parseInt(req.query.limit) || 20);
+    const offset = (page - 1) * limit;
+    const status = req.query.status || null;
+    const search = req.query.search || null;
+
+    let where = 'WHERE o.customer_user_id = ?';
+    const params = [req.auth.sub];
+
+    if (status) {
+      where += ' AND o.current_status = ?';
+      params.push(status);
+    }
+
+    if (search) {
+      where += ' AND o.order_code LIKE ?';
+      const searchTerm = `%${search}%`;
+      params.push(searchTerm);
+    }
+
+    // Lấy tổng số
+    const [[{ total }]] = await db.execute(
+      `SELECT COUNT(*) as total FROM orders o ${where}`,
+      params
+    );
+
+    // Lấy danh sách có phân trang
+    const [orders] = await db.execute(
+      `SELECT o.id, o.order_code, o.order_code AS order_number,
+              COALESCE(o.current_status, o.status, 'pending_assignment') AS current_status,
+              CAST(COALESCE(o.total_price, o.delivery_fee, 0) AS DOUBLE) AS total_price,
+              o.pickup_contact_name, o.pickup_address,
+              o.delivery_contact_name, o.delivery_address,
+              o.pickup_latitude, o.pickup_longitude,
+              o.delivery_latitude, o.delivery_longitude,
+              u.full_name AS driver_name, dp.vehicle_plate AS driver_plate,
+              (SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(h.assignment_data,'$.distanceKm')) AS DOUBLE)
+               FROM driver_assignment_history h WHERE h.order_id=o.id ORDER BY h.id DESC LIMIT 1) AS driver_distance_km,
+              (SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(h.assignment_data,'$.etaMinutes')) AS UNSIGNED)
+               FROM driver_assignment_history h WHERE h.order_id=o.id ORDER BY h.id DESC LIMIT 1) AS driver_eta_minutes,
+              o.created_at, o.created_at AS updated_at
+       FROM orders o
+       LEFT JOIN users u ON u.id=o.assigned_driver_user_id
+       LEFT JOIN driver_profiles dp ON dp.user_id=o.assigned_driver_user_id
+       ${where}
+       ORDER BY o.created_at DESC
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    return res.json({
+      message: 'Lấy danh sách đơn hàng thành công',
+      orders,
+      pagination: {
+        page,
+        limit,
+        total,
+        pages: Math.ceil(total / limit)
+      }
+    });
+
+  } catch (error) {
+    console.error('Lỗi lấy danh sách đơn hàng:', error);
+    return next(error);
+  }
+});
+
+/**
+ * GET /api/orders/:id - CHI TIẾT ĐƠN HÀNG
+ * 
+ * Trả về:
+ * - Thông tin đơn hàng
+ * - Danh sách các mục hàng
+ * - Lịch sử chuyển đổi trạng thái
+ * - Ghi chú
+ */
+router.get('/:id', requireAuth, async (req, res, next) => {
+  try {
+    const orderId = req.params.id;
+
+    // Lấy đơn hàng (chỉ của khách hàng hiện tại)
+    const [[order]] = await db.execute(
+      `SELECT o.*, 
+              s.full_name as sender_name, s.email as sender_email,
+              r.full_name as recipient_name, r.email as recipient_email
+       FROM orders o
+       LEFT JOIN users s ON o.sender_user_id = s.id
+       LEFT JOIN users r ON o.recipient_user_id = r.id
+       WHERE o.id = ? AND o.customer_user_id = ?`,
+      [orderId, req.auth.sub]
+    );
+
+    if (!order) {
+      return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
+    }
+
+    // Lấy các mục hàng
+    const [items] = await db.execute(
+      `SELECT id, description, quantity, unit_weight_kg, unit_value
+       FROM order_items WHERE order_id = ?`,
+      [orderId]
+    );
+
+    // Lấy lịch sử chuyển đổi trạng thái
+    const [transitions] = await db.execute(
+      `SELECT ost.id, ost.from_status, ost.to_status, ost.reason, ost.notes,
+              u.id as changed_by_id, u.full_name as changed_by_name, u.role as changed_by_role,
+              ost.created_at
+       FROM order_status_transitions ost
+       LEFT JOIN users u ON ost.changed_by = u.id
+       WHERE ost.order_id = ?
+       ORDER BY ost.created_at ASC`,
+      [orderId]
+    );
+
+    // Lấy ghi chú
+    const [notes] = await db.execute(
+      `SELECT on.id, on.content, u.full_name as created_by_name, u.role as created_by_role, on.created_at
+       FROM order_notes on
+       LEFT JOIN users u ON on.created_by = u.id
+       WHERE on.order_id = ?
+       ORDER BY on.created_at DESC`,
+      [orderId]
+    );
+
+    return res.json({
+      message: 'Chi tiết đơn hàng',
+      order,
+      items,
+      transitions,
+      notes
+    });
+
+  } catch (error) {
+    console.error('Lỗi lấy chi tiết đơn hàng:', error);
+    return next(error);
+  }
+});
+
+/**
+ * GET /api/orders/search/:query - TÌM KIẾM ĐƠN HÀNG
+ * Query: q=SM-2026 hoặc /search/SM-2026
+ */
+router.get('/search/:query', requireAuth, async (req, res, next) => {
+  try {
+    const query = req.params.query || req.query.q || '';
+
+    if (!query || query.length < 3) {
+      return res.status(400).json({ message: 'Từ khóa tìm kiếm phải ít nhất 3 ký tự' });
+    }
+
+    const searchTerm = `%${query}%`;
+    const [results] = await db.execute(
+      `SELECT id, order_code, order_code AS order_number,
+              COALESCE(current_status, status, 'pending_assignment') AS current_status,
+              CAST(COALESCE(total_price, delivery_fee, 0) AS DOUBLE) AS total_price,
+              pickup_contact_name, pickup_address,
+              delivery_contact_name, delivery_address,
+              pickup_latitude, pickup_longitude,
+              delivery_latitude, delivery_longitude,
+              created_at, created_at AS updated_at
+       FROM orders
+       WHERE customer_user_id = ? AND order_code LIKE ?
+       ORDER BY created_at DESC
+       LIMIT 20`,
+      [req.auth.sub, searchTerm]
+    );
+
+    return res.json({
+      message: 'Kết quả tìm kiếm',
+      results
+    });
+
+  } catch (error) {
+    console.error('Lỗi tìm kiếm đơn hàng:', error);
+    return next(error);
+  }
+});
+
+/**
+ * PATCH /api/orders/:id/cancel - HỦY ĐƠN HÀNG
+ * Body: { reason: string }
+ * 
+ * Quy tắc:
+ * - Chỉ chủ đơn hàng có thể hủy
+ * - Chỉ hủy được khi ở trạng thái hợp lệ
+ * - Sử dụng optimistic locking (versioning)
+ */
+router.patch('/:id/cancel', requireAuth, async (req, res, next) => {
+  try {
+    const orderId = req.params.id;
+    const { reason } = req.body;
+
+    if (!reason) {
+      return res.status(400).json({ message: 'Lý do hủy bắt buộc' });
+    }
+
+    // Lấy đơn hàng
+    const [[order]] = await db.execute(
+      `SELECT id, customer_user_id, current_status, version FROM orders WHERE id = ? AND customer_user_id = ?`,
+      [orderId, req.auth.sub]
+    );
+
+    if (!order) {
+      return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
+    }
+
+    // Kiểm tra trạng thái có thể hủy
+    if (!CANCELLABLE_STATUSES.includes(order.current_status)) {
+      return res.status(400).json({
+        message: `Không thể hủy đơn hàng với trạng thái: ${order.current_status}`,
+        current_status: order.current_status
+      });
+    }
+
+    // Cập nhật với optimistic locking
+    const [updateResult] = await db.execute(
+      `UPDATE orders 
+       SET current_status = ?, status='cancelled', cancelled_at = NOW(), cancelled_reason = ?, cancelled_by = ?, version = version + 1
+       WHERE id = ? AND version = ? AND current_status = ?`,
+      ['cancelled', reason, req.auth.sub, orderId, order.version, order.current_status]
+    );
+
+    if (updateResult.affectedRows === 0) {
+      return res.status(409).json({ message: 'Đơn hàng được thay đổi bởi yêu cầu khác. Vui lòng thử lại.' });
+    }
+
+    await db.execute(
+      `UPDATE driver_assignments SET is_current=0
+       WHERE order_id=? AND is_current=1`,
+      [orderId]
+    );
+    await db.execute(
+      `UPDATE driver_assignment_history SET assignment_status='cancelled'
+       WHERE order_id=? AND assignment_status IN ('proposed','accepted')`,
+      [orderId]
+    );
+
+    // Ghi lại chuyển đổi trạng thái
+    await db.execute(
+      `INSERT INTO order_status_transitions (order_id, from_status, to_status, changed_by, changed_by_role, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+      [orderId, order.current_status, 'cancelled', req.auth.sub, 'customer', reason]
+    );
+
+    return res.json({
+      message: 'Đơn hàng hủy thành công',
+      order: {
+        id: orderId,
+        current_status: 'cancelled',
+        cancelled_at: new Date().toISOString()
+      },
+      transition: {
+        from_status: order.current_status,
+        to_status: 'cancelled',
+        reason
+      }
+    });
+
+  } catch (error) {
+    console.error('Lỗi hủy đơn hàng:', error);
+    return next(error);
+  }
+});
+
+/**
+ * ========================================
+ * PHASE 7: QUẢN LÝ TRẠNG THÁI & LỊCH SỬ
+ * ========================================
+ */
+
+/**
+ * POST /api/orders/:id/status - CẬP NHẬT TRẠNG THÁI ĐƠN HÀNG
+ * Body: { new_status: string, reason: string, notes: string }
+ * 
+ * Chỉ admin/employee có quyền
+ */
+router.post('/:id/status', requireAuth, authorize(['admin', 'employee']), async (req, res, next) => {
+  try {
+    const orderId = req.params.id;
+    const { new_status, reason, notes } = req.body;
+
+    if (!new_status) {
+      return res.status(400).json({ message: 'Trạng thái mới bắt buộc' });
+    }
+
+    // Lấy đơn hàng
+    const [[order]] = await db.execute(
+      `SELECT id, current_status, version FROM orders WHERE id = ?`,
+      [orderId]
+    );
+
+    if (!order) {
+      return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
+    }
+
+    // Kiểm tra chuyển đổi hợp lệ
+    const validTransitions = VALID_TRANSITIONS[order.current_status] || [];
+    if (!validTransitions.includes(new_status)) {
+      return res.status(400).json({
+        message: `Chuyển đổi trạng thái không hợp lệ`,
+        current_status: order.current_status,
+        valid_transitions: validTransitions
+      });
+    }
+
+    // Cập nhật với versioning
+    const [updateResult] = await db.execute(
+      `UPDATE orders 
+       SET current_status = ?, version = version + 1, updated_at = NOW()
+       WHERE id = ? AND version = ? AND current_status = ?`,
+      [new_status, orderId, order.version, order.current_status]
+    );
+
+    if (updateResult.affectedRows === 0) {
+      return res.status(409).json({ message: 'Đơn hàng được thay đổi bởi yêu cầu khác. Vui lòng thử lại.' });
+    }
+
+    // Ghi lại chuyển đổi
+    const [transitionResult] = await db.execute(
+      `INSERT INTO order_status_transitions (order_id, from_status, to_status, changed_by, changed_by_role, reason, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`,
+      [orderId, order.current_status, new_status, req.auth.sub, req.auth.role, reason, notes]
+    );
+
+    return res.json({
+      message: 'Trạng thái cập nhật thành công',
+      transition: {
+        id: transitionResult.insertId,
+        from_status: order.current_status,
+        to_status: new_status,
+        changed_by: req.auth.sub,
+        changed_at: new Date().toISOString(),
+        reason,
+        notes
+      },
+      order: {
+        id: orderId,
+        current_status: new_status,
+        version: order.version + 1
+      }
+    });
+
+  } catch (error) {
+    console.error('Lỗi cập nhật trạng thái:', error);
+    return next(error);
+  }
+});
+
+/**
+ * GET /api/orders/:id/transitions - LỊCH SỬ CHUYỂN ĐỔI TRẠNG THÁI
+ */
+router.get('/:id/transitions', requireAuth, async (req, res, next) => {
+  try {
+    const orderId = req.params.id;
+
+    // Xác thực quyền truy cập
+    const [[order]] = await db.execute(
+      `SELECT id, customer_user_id FROM orders WHERE id = ?`,
+      [orderId]
+    );
+
+    if (!order || (order.customer_user_id !== req.auth.sub && req.auth.role !== 'admin' && req.auth.role !== 'employee')) {
+      return res.status(403).json({ message: 'Truy cập bị từ chối' });
+    }
+
+    const [transitions] = await db.execute(
+      `SELECT ost.id, ost.from_status, ost.to_status, ost.reason, ost.notes,
+              u.id as changed_by_id, u.full_name as changed_by_name, u.role as changed_by_role,
+              ost.created_at
+       FROM order_status_transitions ost
+       LEFT JOIN users u ON ost.changed_by = u.id
+       WHERE ost.order_id = ?
+       ORDER BY ost.created_at ASC`,
+      [orderId]
+    );
+
+    return res.json({
+      message: 'Lịch sử chuyển đổi trạng thái',
+      transitions
+    });
+
+  } catch (error) {
+    console.error('Lỗi lấy lịch sử chuyển đổi:', error);
+    return next(error);
+  }
+});
+
+/**
+ * POST /api/orders/:id/notes - THÊM GHI CHÚ
+ * Body: { note: string }
+ */
+router.post('/:id/notes', requireAuth, async (req, res, next) => {
+  try {
+    const orderId = req.params.id;
+    const { note } = req.body;
+
+    if (!note || note.trim().length === 0) {
+      return res.status(400).json({ message: 'Ghi chú không được trống' });
+    }
+
+    // Xác thực quyền truy cập
+    const [[order]] = await db.execute(
+      `SELECT id, customer_user_id FROM orders WHERE id = ?`,
+      [orderId]
+    );
+
+    if (!order || (order.customer_user_id !== req.auth.sub && req.auth.role !== 'admin' && req.auth.role !== 'employee')) {
+      return res.status(403).json({ message: 'Truy cập bị từ chối' });
+    }
+
+    const [result] = await db.execute(
+      `INSERT INTO order_notes (order_id, content, created_by, created_by_role, created_at)
+       VALUES (?, ?, ?, ?, NOW())`,
+      [orderId, note, req.auth.sub, req.auth.role]
+    );
+
+    return res.status(201).json({
+      message: 'Ghi chú được thêm thành công',
+      note: {
+        id: result.insertId,
+        content: note,
+        created_by: req.auth.sub,
+        created_at: new Date().toISOString()
+      }
+    });
+
+  } catch (error) {
+    console.error('Lỗi thêm ghi chú:', error);
+    return next(error);
+  }
+});
+
+/**
+ * GET /api/orders/:id/notes - LẤY TẤT CẢ GHI CHÚ
+ */
+router.get('/:id/notes', requireAuth, async (req, res, next) => {
+  try {
+    const orderId = req.params.id;
+
+    // Xác thực quyền truy cập
+    const [[order]] = await db.execute(
+      `SELECT id, customer_user_id FROM orders WHERE id = ?`,
+      [orderId]
+    );
+
+    if (!order || (order.customer_user_id !== req.auth.sub && req.auth.role !== 'admin' && req.auth.role !== 'employee')) {
+      return res.status(403).json({ message: 'Truy cập bị từ chối' });
+    }
+
+    const [notes] = await db.execute(
+      `SELECT on.id, on.content, u.full_name as created_by_name, u.role as created_by_role, on.created_at
+       FROM order_notes on
+       LEFT JOIN users u ON on.created_by = u.id
+       WHERE on.order_id = ?
+       ORDER BY on.created_at DESC`,
+      [orderId]
+    );
+
+    return res.json({
+      message: 'Danh sách ghi chú',
+      notes
+    });
+
+  } catch (error) {
+    console.error('Lỗi lấy ghi chú:', error);
+    return next(error);
+  }
+});
+
+module.exports = router;

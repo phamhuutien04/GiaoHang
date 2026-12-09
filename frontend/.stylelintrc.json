@@ -1,0 +1,26 @@
+{
+  "extends": "stylelint-config-standard",
+  "rules": {
+    "indentation": 4,
+    "string-quotes": "single",
+    "no-descending-specificity": null,
+    "selector-list-comma-newline-after": "always",
+    "property-no-vendor-prefix": true,
+    "selector-no-vendor-prefix": true,
+    "at-rule-no-vendor-prefix": true,
+    "value-no-vendor-prefix": true,
+    "declaration-no-important": true,
+    "selector-pseudo-element-colon-notation": "double",
+    "selector-type-case": "lower",
+    "property-case": "lower",
+    "unit-case": "lower",
+    "color-hex-case": "lower",
+    "color-hex-length": "short",
+    "font-family-name-quotes": "always-unless-keyword",
+    "function-url-quotes": "always",
+    "declaration-block-no-duplicate-properties": true,
+    "declaration-block-no-shorthand-property-overrides": true,
+    "max-nesting-depth": 3,
+    "selector-max-specificity": "0,3,1"
+  }
+}

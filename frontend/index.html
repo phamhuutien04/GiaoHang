@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="ShipMatch AI - Nền tảng giao hàng thông minh với AI matching tối ưu. Nối kết khách hàng, tài xế, và doanh nghiệp vận chuyển một cách hiệu quả nhất.">
+    <meta name="keywords" content="giao hàng, vận chuyển, logistics, AI matching, shipmatch, nền tảng giao hàng">
+    <meta name="author" content="ShipMatch AI">
+    <meta name="robots" content="index, follow">
+    <meta name="language" content="Vietnamese">
+    
+    <!-- Open Graph Tags for Social Sharing -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="ShipMatch AI - Nền tảng Giao Hàng Thông Minh">
+    <meta property="og:description" content="Tối ưu hóa quy trình giao hàng với AI matching. Nơi kết nối khách hàng, tài xế và doanh nghiệp.">
+    <meta property="og:url" content="https://shipmatch.com">
+    <meta property="og:image" content="https://shipmatch.com/og-image.png">
+    <meta property="og:locale" content="vi_VN">
+    
+    <!-- Twitter Card Tags -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="ShipMatch AI - Nền tảng Giao Hàng Thông Minh">
+    <meta name="twitter:description" content="Tối ưu hóa quy trình giao hàng với AI matching">
+    <meta name="twitter:image" content="https://shipmatch.com/twitter-image.png">
+    
+    <!-- Canonical URL -->
+    <link rel="canonical" href="https://shipmatch.com">
+    
+    <!-- Favicon -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- CSS -->
+    <link rel="stylesheet" href="/styles/global.css">
+    <link rel="stylesheet" href="/styles/auth.css">
+    <link rel="stylesheet" href="/styles/services.css">
+    
+    <!-- JSON-LD Structured Data -->
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "ShipMatch AI",
+        "description": "Nền tảng giao hàng thông minh với AI matching tối ưu",
+        "url": "https://shipmatch.com",
+        "applicationCategory": "Logistics",
+        "aggregateRating": {
+            "@type": "AggregateRating",
+            "ratingValue": "4.8",
+            "ratingCount": "1250"
+        },
+        "offers": {
+            "@type": "Offer",
+            "price": "0"
+        }
+    }
+    </script>
+    
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "ShipMatch AI",
+        "url": "https://shipmatch.com",
+        "logo": "https://shipmatch.com/logo.png",
+        "sameAs": [
+            "https://facebook.com/shipmatch",
+            "https://twitter.com/shipmatch"
+        ],
+        "contactPoint": {
+            "@type": "ContactPoint",
+            "contactType": "Customer Support",
+            "telephone": "+84-1234-567890",
+            "email": "support@shipmatch.com"
+        }
+    }
+    </script>
+    
+    <title>ShipMatch AI - Nền tảng Giao Hàng Thông Minh với AI Matching</title>
+</head>
+<body>
+    <div id="app">
+        <div class="app-container">
+            <!-- Navigation -->
+            <nav class="navbar" role="navigation" aria-label="Main navigation">
+                <div class="navbar-container">
+                    <div class="navbar-brand">
+                        <a href="/" aria-label="ShipMatch AI Home">
+                            <svg class="logo" viewBox="0 0 200 60" width="180" height="54">
+                                <text x="10" y="45" font-size="40" font-weight="bold" fill="#FF6B35">
+                                    ShipMatch
+                                </text>
+                                <text x="155" y="45" font-size="32" font-weight="300" fill="#004E89">
+                                    AI
+                                </text>
+                            </svg>
+                        </a>
+                    </div>
+                    <ul class="navbar-menu">
+                        <li><a href="#services" class="nav-link">Dịch vụ</a></li>
+                        <li><a href="#features" class="nav-link">Tính năng</a></li>
+                        <li><a href="#pricing" class="nav-link">Giá cả</a></li>
+                        <li><a href="#about" class="nav-link">Về chúng tôi</a></li>
+                        <li><a href="/login" class="nav-link nav-link-login">Đăng nhập</a></li>
+                    </ul>
+                    <button class="navbar-toggle" aria-label="Toggle menu">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </button>
+                </div>
+            </nav>
+
+            <!-- Main Content -->
+            <main id="main-content">
+                <!-- Hero Section -->
+                <section class="hero" id="hero" role="region" aria-labelledby="hero-title">
+                    <div class="hero-content">
+                        <h1 id="hero-title">Tối ưu hóa giao hàng với AI</h1>
+                        <p class="hero-subtitle">Nền tảng giao hàng thông minh kết nối khách hàng, tài xế, và doanh nghiệp vận chuyển</p>
+                        <div class="hero-cta">
+                            <a href="/register" class="btn btn-primary" role="button">Đăng ký miễn phí</a>
+                            <a href="#features" class="btn btn-secondary" role="button">Tìm hiểu thêm</a>
+                        </div>
+                    </div>
+                    <div class="hero-image">
+                        <div class="illustration">
+                            <svg viewBox="0 0 400 300" width="400" height="300">
+                                <!-- Delivery truck icon -->
+                                <rect x="50" y="150" width="300" height="100" fill="#E8F0FE" rx="10"/>
+                                <circle cx="100" cy="220" r="30" fill="#FF6B35"/>
+                                <circle cx="300" cy="220" r="30" fill="#FF6B35"/>
+                                <rect x="50" y="120" width="200" height="60" fill="#FF6B35" rx="5"/>
+                                <circle cx="270" cy="90" r="40" fill="#004E89" opacity="0.1"/>
+                                <!-- Package -->
+                                <rect x="280" y="60" width="80" height="80" fill="#FFD23F" rx="5"/>
+                                <path d="M 320 60 L 320 140" stroke="#004E89" stroke-width="2" stroke-dasharray="5,5"/>
+                            </svg>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Services Section -->
+                <section id="services" class="services" role="region" aria-labelledby="services-title">
+                    <div class="section-header">
+                        <h2 id="services-title">Chọn dịch vụ bạn cần</h2>
+                        <p>Một nền tảng duy nhất cho mọi nhu cầu di chuyển, giao nhận và ẩm thực hằng ngày</p>
+                    </div>
+
+                    <div class="services-grid" role="tablist" aria-label="Danh sách dịch vụ">
+                        <button
+                            type="button"
+                            class="service-card active"
+                            role="tab"
+                            aria-selected="true"
+                            aria-controls="service-panel"
+                            data-service="ride"
+                        >
+                            <span class="service-badge">Phổ biến</span>
+                            <div class="service-icon" aria-hidden="true">🚗</div>
+                            <h3>Đặt xe</h3>
+                            <p>Đặt xe máy, ô tô 4-7 chỗ nhanh chóng với AI ghép tài xế gần nhất.</p>
+                            <ul class="service-highlights">
+                                <li>✓ Đón tận nơi trong 3 phút</li>
+                                <li>✓ Giá cước minh bạch trước chuyến</li>
+                            </ul>
+                            <span class="service-cta">Chọn đặt xe →</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            class="service-card"
+                            role="tab"
+                            aria-selected="false"
+                            aria-controls="service-panel"
+                            data-service="delivery"
+                        >
+                            <span class="service-badge service-badge-secondary">Siêu tốc</span>
+                            <div class="service-icon" aria-hidden="true">📦</div>
+                            <h3>Giao hàng</h3>
+                            <p>Gửi hàng hóa, tài liệu nội thành hỏa tốc hoặc tiết kiệm theo tuyến.</p>
+                            <ul class="service-highlights">
+                                <li>✓ Theo dõi GPS thời gian thực</li>
+                                <li>✓ Bảo hiểm hàng hóa lên tới 100%</li>
+                            </ul>
+                            <span class="service-cta">Chọn giao hàng →</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            class="service-card"
+                            role="tab"
+                            aria-selected="false"
+                            aria-controls="service-panel"
+                            data-service="food"
+                        >
+                            <span class="service-badge service-badge-accent">Ưu đãi</span>
+                            <div class="service-icon" aria-hidden="true">🍜</div>
+                            <h3>Đồ ăn</h3>
+                            <p>Thưởng thức món ngon từ hàng ngàn quán ăn, giao nóng hổi tận cửa.</p>
+                            <ul class="service-highlights">
+                                <li>✓ Giao nhanh trong 20 - 30 phút</li>
+                                <li>✓ Freeship &amp; mã giảm giá mỗi ngày</li>
+                            </ul>
+                            <span class="service-cta">Chọn đặt đồ ăn →</span>
+                        </button>
+                    </div>
+
+                    <div id="service-panel" class="service-quick-panel" role="tabpanel" aria-live="polite">
+                        <div class="service-panel-info">
+                            <span id="service-panel-tag" class="service-panel-tag">Đặt xe thông minh</span>
+                            <h3 id="service-panel-title">Bạn muốn đi đâu hôm nay?</h3>
+                            <p id="service-panel-desc">Nhập điểm đón và điểm đến để AI gợi ý tài xế gần nhất và báo giá ngay.</p>
+                        </div>
+
+                        <form id="quick-service-form" class="service-panel-form" novalidate>
+                            <div class="service-input-group">
+                                <label id="service-origin-label" for="service-origin">Điểm đón</label>
+                                <input
+                                    type="text"
+                                    id="service-origin"
+                                    name="origin"
+                                    placeholder="Ví dụ: 12 Nguyễn Huệ, Quận 1"
+                                    required
+                                >
+                            </div>
+                            <div class="service-input-group">
+                                <label id="service-destination-label" for="service-destination">Điểm đến</label>
+                                <input
+                                    type="text"
+                                    id="service-destination"
+                                    name="destination"
+                                    placeholder="Ví dụ: Sân bay Tân Sơn Nhất"
+                                    required
+                                >
+                            </div>
+                            <div class="service-input-group">
+                                <label id="service-option-label" for="service-option">Loại xe</label>
+                                <select id="service-option" name="option">
+                                    <option value="bike">ShipMatch Bike (Xe máy)</option>
+                                    <option value="car4">ShipMatch Car 4 chỗ</option>
+                                    <option value="car7">ShipMatch Car 7 chỗ</option>
+                                </select>
+                            </div>
+                            <div class="service-panel-action">
+                                <button type="submit" id="service-submit-btn" class="btn btn-primary btn-block">Tìm tài xế ngay</button>
+                            </div>
+                        </form>
+
+                        <div id="service-feedback" class="service-feedback hidden" role="status"></div>
+                    </div>
+                </section>
+
+                <!-- Features Section -->
+                <section id="features" class="features" role="region" aria-labelledby="features-title">
+                    <div class="section-header">
+                        <h2 id="features-title">Tính năng chính</h2>
+                        <p>Những tính năng mạnh mẽ giúp tối ưu hóa quy trình vận chuyển</p>
+                    </div>
+                    <div class="features-grid">
+                        <article class="feature-card">
+                            <div class="feature-icon">🤖</div>
+                            <h3>AI Matching</h3>
+                            <p>Tự động ghép cặp đơn hàng với tài xế phù hợp nhất dựa trên vị trí, khả năng và lịch sử</p>
+                        </article>
+                        <article class="feature-card">
+                            <div class="feature-icon">📍</div>
+                            <h3>Theo dõi thời gian thực</h3>
+                            <p>Theo dõi vị trí của tài xế và đơn hàng trong thời gian thực với độ chính xác cao</p>
+                        </article>
+                        <article class="feature-card">
+                            <div class="feature-icon">💰</div>
+                            <h3>Định giá thông minh</h3>
+                            <p>Tính giá tối ưu dựa trên khoảng cách, thời gian, và nhu cầu hiện tại</p>
+                        </article>
+                        <article class="feature-card">
+                            <div class="feature-icon">⭐</div>
+                            <h3>Hệ thống đánh giá</h3>
+                            <p>Xây dựng độ tin cậy thông qua hệ thống đánh giá hai chiều minh bạch</p>
+                        </article>
+                        <article class="feature-card">
+                            <div class="feature-icon">📊</div>
+                            <h3>Phân tích chi tiết</h3>
+                            <p>Dashboard chi tiết giúp theo dõi chi phí, hiệu suất và xu hướng vận chuyển</p>
+                        </article>
+                        <article class="feature-card">
+                            <div class="feature-icon">🔒</div>
+                            <h3>Bảo mật cao</h3>
+                            <p>Mã hóa end-to-end và xác thực JWT đảm bảo dữ liệu của bạn an toàn</p>
+                        </article>
+                    </div>
+                </section>
+
+                <!-- Auth Forms Container (Initially Hidden) -->
+                <div id="auth-container" class="auth-container" style="display: none;">
+                    <!-- Login Form -->
+                    <form id="login-form" class="auth-form" style="display: none;" method="POST" action="/api/auth/login" novalidate>
+                        <div class="form-header">
+                            <h2>Đăng nhập</h2>
+                            <p>Truy cập tài khoản ShipMatch của bạn</p>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="login-email">Email</label>
+                            <input 
+                                type="email" 
+                                id="login-email" 
+                                name="email" 
+                                placeholder="your@email.com"
+                                required
+                                autocomplete="email"
+                                aria-describedby="email-error"
+                            >
+                            <span id="email-error" class="form-error"></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="login-password">Mật khẩu</label>
+                            <input 
+                                type="password" 
+                                id="login-password" 
+                                name="password"
+                                placeholder="••••••••"
+                                required
+                                autocomplete="current-password"
+                                aria-describedby="password-error"
+                            >
+                            <span id="password-error" class="form-error"></span>
+                        </div>
+
+                        <a href="/forgot-password" class="forgot-password-link">Quên mật khẩu?</a>
+
+                        <button type="submit" class="btn btn-primary btn-block">Đăng nhập</button>
+                        <p class="form-footer">
+                            Chưa có tài khoản? <a href="/register" class="link">Đăng ký ngay</a>
+                        </p>
+                    </form>
+
+                    <!-- Register Form -->
+                    <form id="register-form" class="auth-form" style="display: none;" method="POST" action="/api/auth/register" novalidate>
+                        <div class="form-header">
+                            <h2>Đăng ký tài khoản</h2>
+                            <p>Bắt đầu sử dụng ShipMatch trong 2 phút</p>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="fullName">Họ và tên</label>
+                            <input 
+                                type="text" 
+                                id="fullName" 
+                                name="fullName"
+                                placeholder="Nguyễn Minh An"
+                                required
+                                maxlength="120"
+                                aria-describedby="fullName-error"
+                            >
+                            <span id="fullName-error" class="form-error"></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="register-email">Email</label>
+                            <input 
+                                type="email" 
+                                id="register-email" 
+                                name="email"
+                                placeholder="your@email.com"
+                                required
+                                autocomplete="email"
+                                aria-describedby="register-email-error"
+                            >
+                            <span id="register-email-error" class="form-error"></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="register-password">Mật khẩu</label>
+                            <input 
+                                type="password" 
+                                id="register-password" 
+                                name="password"
+                                placeholder="Min. 8 ký tự, chữ hoa, số, ký tự đặc biệt"
+                                required
+                                minlength="8"
+                                maxlength="72"
+                                aria-describedby="password-strength"
+                                pattern="^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,72}$"
+                            >
+                            <span id="password-strength" class="form-hint">
+                                ✓ Ít nhất 8 ký tự ✓ Chữ hoa ✓ Chữ thường ✓ Số ✓ Ký tự đặc biệt
+                            </span>
+                            <span id="register-password-error" class="form-error"></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="phone">Số điện thoại</label>
+                            <input 
+                                type="tel" 
+                                id="phone" 
+                                name="phone"
+                                placeholder="+84 912 345 678"
+                                required
+                                pattern="^[+0-9() .-]{8,24}$"
+                                autocomplete="tel"
+                                aria-describedby="phone-error"
+                            >
+                            <span id="phone-error" class="form-error"></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="addressLine">Địa chỉ</label>
+                            <input 
+                                type="text" 
+                                id="addressLine" 
+                                name="addressLine"
+                                placeholder="12 Nguyễn Huệ"
+                                required
+                                maxlength="255"
+                                aria-describedby="addressLine-error"
+                            >
+                            <span id="addressLine-error" class="form-error"></span>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="ward">Phường/Xã</label>
+                                <input 
+                                    type="text" 
+                                    id="ward" 
+                                    name="ward"
+                                    placeholder="Bến Nghé"
+                                    required
+                                    maxlength="100"
+                                    aria-describedby="ward-error"
+                                >
+                                <span id="ward-error" class="form-error"></span>
+                            </div>
+                            <div class="form-group">
+                                <label for="province">Tỉnh/Thành phố</label>
+                                <input 
+                                    type="text" 
+                                    id="province" 
+                                    name="province"
+                                    placeholder="TP. Hồ Chí Minh"
+                                    required
+                                    maxlength="100"
+                                    aria-describedby="province-error"
+                                >
+                                <span id="province-error" class="form-error"></span>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="addressNote">Ghi chú (tùy chọn)</label>
+                            <input 
+                                type="text" 
+                                id="addressNote" 
+                                name="addressNote"
+                                placeholder="Số nhà, căn hộ..."
+                                maxlength="500"
+                                aria-describedby="addressNote-error"
+                            >
+                            <span id="addressNote-error" class="form-error"></span>
+                        </div>
+
+                        <div class="form-group checkbox">
+                            <input 
+                                type="checkbox" 
+                                id="terms" 
+                                name="terms"
+                                required
+                                aria-describedby="terms-error"
+                            >
+                            <label for="terms">
+                                Tôi đồng ý với <a href="/terms">Điều khoản dịch vụ</a> và <a href="/privacy">Chính sách bảo mật</a>
+                            </label>
+                            <span id="terms-error" class="form-error"></span>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary btn-block">Tạo tài khoản</button>
+                        <p class="form-footer">
+                            Đã có tài khoản? <a href="/login" class="link">Đăng nhập</a>
+                        </p>
+                    </form>
+                </div>
+
+                <!-- Pricing Section -->
+                <section id="pricing" class="pricing" role="region" aria-labelledby="pricing-title">
+                    <div class="section-header">
+                        <h2 id="pricing-title">Các gói dịch vụ</h2>
+                        <p>Lựa chọn gói phù hợp với nhu cầu của bạn</p>
+                    </div>
+                    <div class="pricing-grid">
+                        <div class="pricing-card">
+                            <h3>Cá nhân</h3>
+                            <p class="price">Miễn phí</p>
+                            <ul class="pricing-features">
+                                <li>✓ Gửi tối đa 10 đơn/tháng</li>
+                                <li>✓ Theo dõi thời gian thực</li>
+                                <li>✓ Hỗ trợ cơ bản</li>
+                            </ul>
+                            <button class="btn btn-secondary">Bắt đầu</button>
+                        </div>
+                        <div class="pricing-card featured">
+                            <span class="badge">Phổ biến</span>
+                            <h3>Doanh nghiệp</h3>
+                            <p class="price">99,000₫<span>/tháng</span></p>
+                            <ul class="pricing-features">
+                                <li>✓ Gửi không giới hạn</li>
+                                <li>✓ AI matching tối ưu</li>
+                                <li>✓ Dashboard chi tiết</li>
+                                <li>✓ Hỗ trợ ưu tiên</li>
+                            </ul>
+                            <button class="btn btn-primary">Bắt đầu dùng thử</button>
+                        </div>
+                        <div class="pricing-card">
+                            <h3>Enterprise</h3>
+                            <p class="price">Liên hệ</p>
+                            <ul class="pricing-features">
+                                <li>✓ Tùy chỉnh hoàn toàn</li>
+                                <li>✓ API riêng</li>
+                                <li>✓ Hỗ trợ 24/7</li>
+                            </ul>
+                            <button class="btn btn-secondary">Liên hệ bán hàng</button>
+                        </div>
+                    </div>
+                </section>
+            </main>
+
+            <!-- Footer -->
+            <footer class="footer" role="contentinfo">
+                <div class="footer-content">
+                    <div class="footer-section">
+                        <h4>Về ShipMatch</h4>
+                        <ul>
+                            <li><a href="/about">Về chúng tôi</a></li>
+                            <li><a href="/blog">Blog</a></li>
+                            <li><a href="/careers">Tuyển dụng</a></li>
+                        </ul>
+                    </div>
+                    <div class="footer-section">
+                        <h4>Sản phẩm</h4>
+                        <ul>
+                            <li><a href="/features">Tính năng</a></li>
+                            <li><a href="/pricing">Giá cả</a></li>
+                            <li><a href="/api">API</a></li>
+                        </ul>
+                    </div>
+                    <div class="footer-section">
+                        <h4>Pháp lý</h4>
+                        <ul>
+                            <li><a href="/privacy">Chính sách bảo mật</a></li>
+                            <li><a href="/terms">Điều khoản dịch vụ</a></li>
+                            <li><a href="/contact">Liên hệ</a></li>
+                        </ul>
+                    </div>
+                    <div class="footer-section">
+                        <h4>Theo dõi chúng tôi</h4>
+                        <ul class="social-links">
+                            <li><a href="https://facebook.com/shipmatch" rel="external">Facebook</a></li>
+                            <li><a href="https://twitter.com/shipmatch" rel="external">Twitter</a></li>
+                            <li><a href="https://linkedin.com/company/shipmatch" rel="external">LinkedIn</a></li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="footer-bottom">
+                    <p>&copy; 2026 ShipMatch AI. All rights reserved.</p>
+                    <p>Crafted with ❤️ for better logistics</p>
+                </div>
+            </footer>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="/js/auth.js" defer></script>
+    <script src="/js/main.js" defer></script>
+</body>
+</html>

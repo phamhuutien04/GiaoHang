@@ -1,0 +1,65 @@
+{
+  "name": "shipmatch-ai-frontend",
+  "version": "1.0.0",
+  "description": "ShipMatch AI - Frontend SPA with AI-powered logistics matching",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "http-server -p 8000 -o -c-1",
+    "serve": "http-server -p 8000",
+    "build": "echo 'No build needed - static files only'",
+    "preview": "http-server -p 5000",
+    "lint:html": "html-validate index.html",
+    "lint:css": "stylelint 'styles/**/*.css'",
+    "lint:js": "eslint 'js/**/*.js'",
+    "lint": "npm run lint:html && npm run lint:css && npm run lint:js",
+    "audit:a11y": "pa11y index.html",
+    "audit:performance": "lighthouse https://localhost:8000 --view",
+    "audit:seo": "lighthouse https://localhost:8000 --only-categories=seo --view",
+    "format:css": "prettier --write 'styles/**/*.css'",
+    "format:js": "prettier --write 'js/**/*.js'",
+    "format": "npm run format:css && npm run format:js",
+    "test": "echo 'No tests configured'",
+    "deploy:vercel": "vercel",
+    "deploy:netlify": "netlify deploy --prod"
+  },
+  "keywords": [
+    "logistics",
+    "shipping",
+    "delivery",
+    "ai",
+    "matching",
+    "platform",
+    "shipmatch"
+  ],
+  "author": "ShipMatch AI",
+  "license": "PROPRIETARY",
+  "devDependencies": {
+    "@html-validate/cli": "^8.0.0",
+    "eslint": "^8.50.0",
+    "eslint-config-standard": "^17.1.0",
+    "html-validate": "^8.0.0",
+    "lighthouse": "^10.4.0",
+    "netlify-cli": "^17.0.0",
+    "pa11y": "^7.0.0",
+    "prettier": "^3.0.3",
+    "stylelint": "^15.10.3",
+    "stylelint-config-standard": "^34.0.0",
+    "vercel": "^32.0.0"
+  },
+  "optionalDependencies": {
+    "http-server": "^14.1.1"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shipmatch/frontend.git"
+  },
+  "bugs": {
+    "url": "https://github.com/shipmatch/frontend/issues"
+  },
+  "homepage": "https://shipmatch.com"
+}

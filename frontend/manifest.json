@@ -1,0 +1,79 @@
+{
+  "name": "ShipMatch AI - Smart Logistics Platform",
+  "short_name": "ShipMatch",
+  "description": "Intelligent logistics and delivery platform with AI-powered matching",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#FF6B35",
+  "categories": ["logistics", "business", "productivity"],
+  "screenshots": [
+    {
+      "src": "/screenshots/phone.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/screenshots/tablet.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Create Order",
+      "short_name": "New Order",
+      "description": "Quickly create a new delivery order",
+      "url": "/orders/create",
+      "icons": [
+        {
+          "src": "/icons/create-order.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Track Delivery",
+      "short_name": "Track",
+      "description": "Track your active deliveries",
+      "url": "/orders",
+      "icons": [
+        {
+          "src": "/icons/track.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ],
+  "prefer_related_applications": false
+}
