@@ -17,9 +17,9 @@ const datasets = {
     columns: 'u.id, u.full_name AS fullName, u.email, u.phone, u.role, u.status, u.created_at AS createdAt',
   },
   payments: {
-    from: 'payments p JOIN orders o ON o.id=p.order_id', key: 'p.id', created: 'p.created_at', status: 'p.status',
-    search: ['o.order_code', 'p.transaction_ref', 'p.method'],
-    columns: 'p.id, o.order_code AS code, p.transaction_ref AS reference, p.amount, p.method, p.status, p.paid_at AS paidAt, p.created_at AS createdAt',
+    from: 'withdrawal_requests w JOIN users u ON u.id=w.user_id', key: 'w.id', created: 'w.created_at', status: 'w.status',
+    search: ['u.full_name', 'w.bank_name', 'w.account_number', 'w.account_holder'],
+    columns: 'w.id, u.full_name AS fullName, w.bank_name AS bank, w.account_number AS reference, w.amount, w.status, w.processed_at AS paidAt, w.created_at AS createdAt',
   },
   wallets: {
     from: 'wallets w JOIN users u ON u.id=w.user_id', key: 'w.id', created: 'w.created_at', status: 'w.status',
@@ -75,18 +75,18 @@ router.get('/overview', async (req, res, next) => {
         (SELECT COUNT(*) FROM driver_profiles WHERE approval_status='approved' AND is_available=1) AS availableDrivers,
         (SELECT COALESCE(SUM(delivery_fee), 0) FROM orders o WHERE ${orderStatus}='delivered'
           AND delivered_at >= FROM_UNIXTIME(?)) AS deliveredFees,
-        (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status='completed'
-          AND paid_at >= FROM_UNIXTIME(?)) AS completedPayments,
+        (SELECT COALESCE(SUM(total_price), 0) FROM orders o WHERE ${orderStatus}='delivered'
+          AND delivered_at >= FROM_UNIXTIME(?)) AS completedPayments,
         (SELECT COUNT(*) FROM reviews) AS reviews,
-        (SELECT COUNT(*) FROM payments) AS payments,
+        (SELECT COUNT(*) FROM withdrawal_requests) AS payments,
         (SELECT COUNT(*) FROM vehicles) AS allVehicles,
         (SELECT COUNT(*) FROM driver_applications) AS allApplications,
-        (SELECT COUNT(*) FROM prohibited_goods) AS prohibitedGoods,
+        0 AS prohibitedGoods,
         (SELECT COUNT(*) FROM discount_codes) AS discounts,
         (SELECT COUNT(*) FROM service_pricing) AS services`, [startTime, startTime]),
       rows(`SELECT ${datasets.orders.columns} FROM ${orders} ORDER BY o.created_at DESC, o.id DESC LIMIT 6`),
-      rows(`SELECT ${day('paid_at')} AS day, SUM(amount) AS total
-        FROM payments WHERE status='completed' AND paid_at >= FROM_UNIXTIME(?)
+      rows(`SELECT ${day('delivered_at')} AS day, SUM(total_price) AS total
+        FROM orders o WHERE ${orderStatus}='delivered' AND delivered_at >= FROM_UNIXTIME(?)
         GROUP BY 1 ORDER BY 1`, [startTime]),
       rows(`SELECT (SELECT COUNT(*) FROM wallets) AS wallets,
         (SELECT COUNT(*) FROM wallet_transactions) AS transactions,
@@ -148,9 +148,7 @@ router.get('/orders/:id', async (req, res, next) => {
     const [history, items] = await Promise.all([
       rows(`SELECT to_status AS status, COALESCE(notes, reason) AS description, created_at AS createdAt
         FROM order_status_transitions WHERE order_id=?
-        UNION ALL SELECT h.new_status, h.note, h.created_at FROM order_status_history h
-        WHERE h.order_id=? AND NOT EXISTS (SELECT 1 FROM order_status_transitions WHERE order_id=h.order_id)
-        ORDER BY createdAt DESC`, [order.id, order.id]),
+        ORDER BY createdAt DESC`, [order.id]),
       rows('SELECT description, quantity, unit_weight_kg AS weight, unit_value AS amount FROM order_items WHERE order_id=? ORDER BY id', [order.id]),
     ]);
     res.json({ order, history, items });

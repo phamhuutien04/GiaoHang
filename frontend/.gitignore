@@ -3,6 +3,14 @@ node_modules/
 package-lock.json
 yarn.lock
 
+# Flutter / Dart cache
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+.flutter-plugins
+.flutter-plugins-dependencies
+
 # Build outputs
 dist/
 build/

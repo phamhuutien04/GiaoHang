@@ -35,17 +35,24 @@ class _DesktopSidebar extends StatelessWidget {
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    gradient: AppGradients.accent,
                     borderRadius: BorderRadius.circular(13),
                     boxShadow: [
                       BoxShadow(
-                          color: AppColors.accent.withValues(alpha: .4),
-                          blurRadius: 14,
+                          color: AppColors.accent.withValues(alpha: .35),
+                          blurRadius: 12,
                           offset: const Offset(0, 4))
                     ],
                   ),
-                  child: const Icon(Icons.local_shipping_rounded,
-                      color: Colors.white, size: 22),
+                  clipBehavior: Clip.antiAlias,
+                  child: Image.asset(
+                    'assets/images/app_logo.png',
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      decoration: BoxDecoration(gradient: AppGradients.accent),
+                      child: const Icon(Icons.local_shipping_rounded,
+                          color: Colors.white, size: 22),
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -235,11 +242,18 @@ class _TopBar extends StatelessWidget {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                gradient: AppGradients.accent,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.local_shipping_rounded,
-                  color: Colors.white, size: 18),
+              clipBehavior: Clip.antiAlias,
+              child: Image.asset(
+                'assets/images/app_logo.png',
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                  decoration: BoxDecoration(gradient: AppGradients.accent),
+                  child: const Icon(Icons.local_shipping_rounded,
+                      color: Colors.white, size: 18),
+                ),
+              ),
             ),
             const SizedBox(width: 10),
             Text(

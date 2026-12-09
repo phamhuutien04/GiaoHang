@@ -419,6 +419,7 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                     ChoiceChip(
                       label: Text(item.$2),
                       selected: _historyFilter == item.$1,
+                      showCheckmark: false,
                       onSelected: (_) => setState(() {
                         _historyFilter = item.$1;
                         _visibleHistoryCount = 4;

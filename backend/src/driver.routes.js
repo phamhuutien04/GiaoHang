@@ -501,7 +501,88 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
       [order.id, order.current_status, nextStatus, req.auth.sub, 'driver', reasonText],
     );
     let creditedEarning = null;
+    let settledCodAmount = 0;
     if (nextStatus === 'delivered' || nextStatus === 'returned') {
+      const codeStr = order.orderCode || `#${order.id}`;
+      const parcelCodToSettle = (nextStatus === 'delivered' && !isRide && !isFood && Number(order.cod_amount || 0) > 0)
+        ? Math.round(Number(order.cod_amount))
+        : 0;
+
+      await c.execute(
+        "INSERT IGNORE INTO wallets (user_id, balance, status) VALUES (?, 0.00, 'active')",
+        [req.auth.sub],
+      );
+      const [[wallet]] = await c.execute(
+        'SELECT id, balance FROM wallets WHERE user_id=? FOR UPDATE',
+        [req.auth.sub],
+      );
+
+      if (parcelCodToSettle > 0) {
+        const currentDriverBalance = Number(wallet?.balance || 0);
+        if (!wallet || currentDriverBalance < parcelCodToSettle) {
+          await c.rollback();
+          const shortfall = Math.max(0, parcelCodToSettle - currentDriverBalance);
+          return res.status(400).json({
+            code: 'INSUFFICIENT_COD_BALANCE',
+            requiredCod: parcelCodToSettle,
+            currentBalance: currentDriverBalance,
+            shortfall,
+            message: `Số dư ví (${currentDriverBalance.toLocaleString('vi-VN')} đ) không đủ để khấu trừ tiền thu hộ COD (${parcelCodToSettle.toLocaleString('vi-VN')} đ). Vui lòng nạp thêm ít nhất ${shortfall.toLocaleString('vi-VN')} đ vào ví rồi chụp minh chứng xác nhận lại.`,
+          });
+        }
+        const [[existingCodTxn]] = await c.execute(
+          "SELECT id FROM wallet_transactions WHERE wallet_id=? AND reference_type='order' AND reference_id=? AND transaction_type='payment' LIMIT 1",
+          [wallet.id, order.id],
+        );
+        if (!existingCodTxn) {
+          const driverBalAfterCod = currentDriverBalance - parcelCodToSettle;
+          await c.execute('UPDATE wallets SET balance=? WHERE id=?', [driverBalAfterCod, wallet.id]);
+          await c.execute(
+            `INSERT INTO wallet_transactions
+              (wallet_id, transaction_type, amount, balance_before, balance_after, description, reference_type, reference_id, status)
+             VALUES (?, 'payment', ?, ?, ?, ?, 'order', ?, 'completed')`,
+            [
+              wallet.id,
+              parcelCodToSettle,
+              currentDriverBalance,
+              driverBalAfterCod,
+              `Khấu trừ tiền thu hộ COD đơn ${codeStr}`,
+              order.id,
+            ],
+          );
+          wallet.balance = driverBalAfterCod;
+
+          // Cộng tiền thu hộ COD vào ví của người đặt hàng
+          await c.execute(
+            "INSERT IGNORE INTO wallets (user_id, balance, status) VALUES (?, 0.00, 'active')",
+            [order.customer_user_id],
+          );
+          const [[custWallet]] = await c.execute(
+            'SELECT id, balance FROM wallets WHERE user_id=? FOR UPDATE',
+            [order.customer_user_id],
+          );
+          if (custWallet) {
+            const custBefore = Number(custWallet.balance || 0);
+            const custAfter = custBefore + parcelCodToSettle;
+            await c.execute('UPDATE wallets SET balance=? WHERE id=?', [custAfter, custWallet.id]);
+            await c.execute(
+              `INSERT INTO wallet_transactions
+                (wallet_id, transaction_type, amount, balance_before, balance_after, description, reference_type, reference_id, status)
+               VALUES (?, 'deposit', ?, ?, ?, ?, 'order', ?, 'completed')`,
+              [
+                custWallet.id,
+                parcelCodToSettle,
+                custBefore,
+                custAfter,
+                `Nhận tiền thu hộ COD đơn ${codeStr}`,
+                order.id,
+              ],
+            );
+          }
+          settledCodAmount = parcelCodToSettle;
+        }
+      }
+
       await c.execute(
         'UPDATE driver_assignments SET completed_at=NOW(), is_current=0 WHERE order_id=? AND driver_user_id=?',
         [order.id, req.auth.sub],
@@ -524,46 +605,36 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
         ? settlement.shopPayoutAmount
         : 0;
       creditedEarning = baseEarning + reimbursedShopPayout;
-      if (creditedEarning > 0) {
-        await c.execute(
-          "INSERT IGNORE INTO wallets (user_id, balance, status) VALUES (?, 0.00, 'active')",
-          [req.auth.sub],
+      if (creditedEarning > 0 && wallet) {
+        const [[existingTxn]] = await c.execute(
+          "SELECT id FROM wallet_transactions WHERE wallet_id=? AND reference_type='order' AND reference_id=? AND transaction_type='deposit' LIMIT 1",
+          [wallet.id, order.id],
         );
-        const [[wallet]] = await c.execute(
-          'SELECT id, balance FROM wallets WHERE user_id=? FOR UPDATE',
-          [req.auth.sub],
-        );
-        if (wallet) {
-          const [[existingTxn]] = await c.execute(
-            "SELECT id FROM wallet_transactions WHERE wallet_id=? AND reference_type='order' AND reference_id=? AND transaction_type='deposit' LIMIT 1",
-            [wallet.id, order.id],
+        if (!existingTxn) {
+          const balanceBefore = Number(wallet.balance || 0);
+          const balanceAfter = balanceBefore + creditedEarning;
+          await c.execute('UPDATE wallets SET balance=? WHERE id=?', [balanceAfter, wallet.id]);
+          await c.execute(
+            `INSERT INTO wallet_transactions
+              (wallet_id, transaction_type, amount, balance_before, balance_after, description, reference_type, reference_id, status)
+             VALUES (?, 'deposit', ?, ?, ?, ?, 'order', ?, 'completed')`,
+            [
+              wallet.id,
+              creditedEarning,
+              balanceBefore,
+              balanceAfter,
+              nextStatus === 'returned'
+                ? `Thu nhập giao & hoàn trả đơn ${codeStr}`
+                : (isRide
+                    ? `Thu nhập chuyến xe ${codeStr}`
+                    : (isFood
+                        ? (reimbursedShopPayout > 0
+                            ? `Thu nhập giao đồ ăn ${codeStr} (+ hoàn ứng quán ${reimbursedShopPayout.toLocaleString('vi-VN')} đ)`
+                            : `Thu nhập giao đồ ăn ${codeStr}`)
+                        : `Thu nhập giao đơn ${codeStr}`)),
+              order.id,
+            ],
           );
-          if (!existingTxn) {
-            const balanceBefore = Number(wallet.balance || 0);
-            const balanceAfter = balanceBefore + creditedEarning;
-            await c.execute('UPDATE wallets SET balance=? WHERE id=?', [balanceAfter, wallet.id]);
-            await c.execute(
-              `INSERT INTO wallet_transactions
-                (wallet_id, transaction_type, amount, balance_before, balance_after, description, reference_type, reference_id, status)
-               VALUES (?, 'deposit', ?, ?, ?, ?, 'order', ?, 'completed')`,
-              [
-                wallet.id,
-                creditedEarning,
-                balanceBefore,
-                balanceAfter,
-                nextStatus === 'returned'
-                  ? `Thu nhập giao & hoàn trả đơn ${order.orderCode || '#' + order.id}`
-                  : (isRide
-                      ? `Thu nhập chuyến xe ${order.orderCode || '#' + order.id}`
-                      : (isFood
-                          ? (reimbursedShopPayout > 0
-                              ? `Thu nhập giao đồ ăn ${order.orderCode || '#' + order.id} (+ hoàn ứng quán ${reimbursedShopPayout.toLocaleString('vi-VN')} đ)`
-                              : `Thu nhập giao đồ ăn ${order.orderCode || '#' + order.id}`)
-                          : `Thu nhập giao đơn ${order.orderCode || '#' + order.id}`)),
-                order.id,
-              ],
-            );
-          }
         }
       }
       // Hoàn xu cho khách hàng khi giao thành công (không hoàn xu nếu hoàn trả)
@@ -577,6 +648,25 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
       }
     }
     await c.commit();
+    if (settledCodAmount > 0) {
+      const codeStr = order.orderCode || `#${order.id}`;
+      await createNotification({
+        userId: order.customer_user_id,
+        role: 'customer',
+        type: 'wallet',
+        title: `Cộng +${settledCodAmount.toLocaleString('vi-VN')} đ tiền thu hộ COD (${codeStr})`,
+        body: `Shipper đã giao hàng thành công và tiền thu hộ COD đã được cộng vào ví của bạn.`,
+        orderId: order.id,
+      });
+      await createNotification({
+        userId: req.auth.sub,
+        role: 'driver',
+        type: 'wallet',
+        title: `Trừ -${settledCodAmount.toLocaleString('vi-VN')} đ tiền thu hộ COD (${codeStr})`,
+        body: `Đã khấu trừ tiền thu hộ COD từ ví shipper để chuyển về người đặt hàng.`,
+        orderId: order.id,
+      });
+    }
     if (nextStatus === 'picked_up' || nextStatus === 'delivery_in_progress' || nextStatus === 'delivered' || nextStatus === 'returned') {
       const codeStr = order.orderCode || `#${order.id}`;
       const custType = nextStatus === 'delivered' ? 'success' : (nextStatus === 'returned' ? 'warning' : 'order');

@@ -101,15 +101,7 @@ class OrderService {
       [orderId]
     );
 
-    // Get notes
-    const [notes] = await db.execute(
-      `SELECT on.id, on.content, u.full_name as created_by_name, u.role as created_by_role, on.created_at
-       FROM order_notes on
-       LEFT JOIN users u ON on.created_by = u.id
-       WHERE on.order_id = ?
-       ORDER BY on.created_at DESC`,
-      [orderId]
-    );
+    const notes = order.notes ? [{ id: order.id, content: order.notes, created_at: order.created_at }] : [];
 
     return { order, items, transitions, notes };
   }

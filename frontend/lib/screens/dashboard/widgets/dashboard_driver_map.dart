@@ -324,8 +324,72 @@ class _DriverMapViewState extends State<_DriverMapView> {
       });
     } on AuthException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        if (error.message.contains('thu hộ COD')) {
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: AppColors.surfaceCard,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18)),
+              title: Row(
+                children: [
+                  const Icon(Icons.account_balance_wallet_rounded,
+                      color: AppColors.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Số dư ví chưa đủ khấu trừ COD',
+                      style: GoogleFonts.inter(
+                        color: AppColors.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: Text(
+                error.message,
+                style: GoogleFonts.inter(
+                  color: AppColors.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.4,
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Để sau'),
+                ),
+                FilledButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await showWalletDepositFlow(
+                      context,
+                      auth: _auth,
+                      onSuccess: () {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Đã nạp tiền! Bạn có thể bấm chụp minh chứng & xác nhận giao ngay.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                    );
+                  },
+                  icon: const Icon(Icons.add_card_rounded, size: 18),
+                  label: const Text('Nạp tiền vào ví ngay'),
+                ),
+              ],
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.message)));
+        }
       }
     } finally {
       if (mounted) setState(() => _advancing = false);
@@ -370,8 +434,72 @@ class _DriverMapViewState extends State<_DriverMapView> {
       widget.onDelivered();
     } on AuthException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        if (error.message.contains('thu hộ COD')) {
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: AppColors.surfaceCard,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18)),
+              title: Row(
+                children: [
+                  const Icon(Icons.account_balance_wallet_rounded,
+                      color: AppColors.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Số dư ví chưa đủ khấu trừ COD',
+                      style: GoogleFonts.inter(
+                        color: AppColors.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: Text(
+                error.message,
+                style: GoogleFonts.inter(
+                  color: AppColors.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.4,
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Để sau'),
+                ),
+                FilledButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await showWalletDepositFlow(
+                      context,
+                      auth: _auth,
+                      onSuccess: () {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Đã nạp tiền! Bạn có thể bấm chụp minh chứng & xác nhận giao ngay.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                    );
+                  },
+                  icon: const Icon(Icons.add_card_rounded, size: 18),
+                  label: const Text('Nạp tiền vào ví ngay'),
+                ),
+              ],
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.message)));
+        }
       }
     } finally {
       if (mounted) setState(() => _advancing = false);
@@ -418,8 +546,72 @@ class _DriverMapViewState extends State<_DriverMapView> {
       });
     } on AuthException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        if (error.message.contains('thu hộ COD')) {
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: AppColors.surfaceCard,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18)),
+              title: Row(
+                children: [
+                  const Icon(Icons.account_balance_wallet_rounded,
+                      color: AppColors.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Số dư ví chưa đủ khấu trừ COD',
+                      style: GoogleFonts.inter(
+                        color: AppColors.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: Text(
+                error.message,
+                style: GoogleFonts.inter(
+                  color: AppColors.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.4,
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Để sau'),
+                ),
+                FilledButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await showWalletDepositFlow(
+                      context,
+                      auth: _auth,
+                      onSuccess: () {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Đã nạp tiền! Bạn có thể bấm chụp minh chứng & xác nhận giao ngay.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                    );
+                  },
+                  icon: const Icon(Icons.add_card_rounded, size: 18),
+                  label: const Text('Nạp tiền vào ví ngay'),
+                ),
+              ],
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.message)));
+        }
       }
     } finally {
       if (mounted) setState(() => _advancing = false);

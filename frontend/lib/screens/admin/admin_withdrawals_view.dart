@@ -353,6 +353,7 @@ class _AdminWithdrawalsViewState extends State<AdminWithdrawalsView> {
                   ChoiceChip(
                     label: Text(label),
                     selected: _filter == key,
+                    showCheckmark: false,
                     onSelected: (_) => setState(() => _filter = key),
                   ),
                 IconButton(

@@ -1256,50 +1256,19 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                   ? '2. Xe máy & Ghi chú đón'
                                   : (_isFoodOrder
                                       ? '2. Mã giảm giá'
-                                      : '2. Chọn dịch vụ & Hàng hóa')),
+                                      : '2. Thông tin hàng hóa')),
                               if (!_isFoodOrder) ...[
-                                const SizedBox(height: 14),
-                                if (_isRide)
+                                if (_isRide) ...[
+                                  const SizedBox(height: 14),
                                   _ServiceChoiceCard(
                                     title: 'Xe máy',
                                     subtitle: 'Nhanh gọn · Tiết kiệm',
                                     icon: Icons.two_wheeler_rounded,
                                     selected: true,
                                     onTap: () {},
-                                  )
-                                else
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: _ServiceChoiceCard(
-                                          title: 'Tiêu chuẩn',
-                                          subtitle: '24 - 48 giờ',
-                                          icon: Icons.local_shipping_outlined,
-                                          selected:
-                                              selectedService == 'standard',
-                                          onTap: () => setState(() {
-                                            selectedService = 'standard';
-                                            quote = null;
-                                          }),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: _ServiceChoiceCard(
-                                          title: 'Hỏa tốc',
-                                          subtitle: '4 - 6 giờ',
-                                          icon: Icons.bolt_rounded,
-                                          selected:
-                                              selectedService == 'express',
-                                          onTap: () => setState(() {
-                                            selectedService = 'express';
-                                            quote = null;
-                                          }),
-                                        ),
-                                      ),
-                                    ],
                                   ),
-                                const SizedBox(height: 16),
+                                ],
+                                const SizedBox(height: 14),
                                 TextFormField(
                                   controller: descCtrl,
                                   style: GoogleFonts.inter(

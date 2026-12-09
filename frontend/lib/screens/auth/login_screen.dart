@@ -120,6 +120,164 @@ class _LoginScreenState extends State<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final wide = screenWidth >= 900;
+
+    final formContent = Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // ── Brand & Theme Toggle ───────────────
+          Row(
+            children: [
+              Expanded(
+                child: wide
+                    ? Text(
+                        'Đăng nhập hệ thống',
+                        style: GoogleFonts.inter(
+                          color: AppColors.textPrimary,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -.3,
+                        ),
+                      )
+                    : const _LoginBrand(),
+              ),
+              const ThemeToggleButton(),
+            ],
+          ),
+          SizedBox(height: wide ? 8 : 34),
+
+          if (!wide) ...[
+            Text(
+              'Chào mừng trở lại',
+              style: GoogleFonts.inter(
+                color: AppColors.textPrimary,
+                fontSize: 26,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -.5,
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            'Dành cho Khách hàng, Shipper, Người bán hàng & Quản trị viên.',
+            style: GoogleFonts.inter(
+              color: AppColors.textSecondary,
+              fontSize: 13.5,
+            ),
+          ),
+          const SizedBox(height: 28),
+
+          // ── Email ──────────────────────────────
+          const FieldLabel('EMAIL'),
+          TextFormField(
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            style: GoogleFonts.inter(
+                color: AppColors.textPrimary, fontSize: 14),
+            decoration: const InputDecoration(
+              hintText: 'name@example.com',
+              prefixIcon: Icon(Icons.mail_outline_rounded),
+            ),
+            validator: _validateEmail,
+          ),
+          const SizedBox(height: 18),
+
+          // ── Password ───────────────────────────
+          const FieldLabel('MẬT KHẨU'),
+          TextFormField(
+            controller: _password,
+            obscureText: _hidePassword,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _login(),
+            style: GoogleFonts.inter(
+                color: AppColors.textPrimary, fontSize: 14),
+            decoration: InputDecoration(
+              hintText: 'Nhập mật khẩu',
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
+              suffixIcon: IconButton(
+                onPressed: () =>
+                    setState(() => _hidePassword = !_hidePassword),
+                icon: Icon(
+                  _hidePassword
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 20,
+                ),
+              ),
+            ),
+            validator: (v) =>
+                v == null || v.isEmpty ? 'Vui lòng nhập mật khẩu.' : null,
+          ),
+
+          // ── Forgot password ────────────────────
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _loading ? null : _forgotPassword,
+              child: Text(
+                'Quên mật khẩu?',
+                style: GoogleFonts.inter(
+                  color: AppColors.accent,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // ── Login Button ───────────────────────
+          GlowButton(
+            label: 'Đăng nhập',
+            icon: Icons.arrow_forward_rounded,
+            onPressed: _loading ? null : _login,
+            isLoading: _loading,
+          ),
+          const SizedBox(height: 22),
+
+          // ── Divider ────────────────────────────
+          Row(children: [
+            Expanded(
+                child: Divider(
+                    color: AppColors.textMuted.withValues(alpha: .3))),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Text('hoặc',
+                  style: GoogleFonts.inter(
+                      color: AppColors.textMuted, fontSize: 12)),
+            ),
+            Expanded(
+                child: Divider(
+                    color: AppColors.textMuted.withValues(alpha: .3))),
+          ]),
+          const SizedBox(height: 16),
+
+          // ── Register Link ──────────────────────
+          OutlineGlowButton(
+            label: 'Tạo tài khoản mới',
+            icon: Icons.person_add_alt_1_outlined,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const RegisterScreen()),
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          // ── Footer ─────────────────────────────
+          Center(
+            child: Text(
+              '© 2026 ShipMatch AI · Giao hàng thông minh',
+              style: GoogleFonts.inter(
+                  color: AppColors.textMuted, fontSize: 11),
+            ),
+          ),
+        ],
+      ),
+    );
+
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(gradient: AppGradients.background),
@@ -128,207 +286,154 @@ class _LoginScreenState extends State<LoginScreen>
             opacity: _fadeAnim,
             child: Center(
               child: SingleChildScrollView(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // ── Brand & Theme Toggle ───────────────
-                        const Row(
-                          children: [
-                            Expanded(child: _LoginBrand()),
-                            ThemeToggleButton(),
-                          ],
-                        ),
-                        const SizedBox(height: 44),
-
-                        // ── Heading ────────────────────────────
-                        Text(
-                          'Chào mừng trở lại',
-                          style: GoogleFonts.inter(
-                            color: AppColors.textPrimary,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -.5,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Tiếp tục hành trình giao hàng thông minh.',
-                          style: GoogleFonts.inter(
-                            color: AppColors.textSecondary,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(height: 36),
-
-                        // ── Email ──────────────────────────────
-                        const FieldLabel('EMAIL'),
-                        TextFormField(
-                          controller: _email,
-                          keyboardType: TextInputType.emailAddress,
-                          textInputAction: TextInputAction.next,
-                          style: GoogleFonts.inter(
-                              color: AppColors.textPrimary, fontSize: 14),
-                          decoration: const InputDecoration(
-                            hintText: 'name@example.com',
-                            prefixIcon: Icon(Icons.mail_outline_rounded),
-                          ),
-                          validator: _validateEmail,
-                        ),
-                        const SizedBox(height: 20),
-
-                        // ── Password ───────────────────────────
-                        const FieldLabel('MẬT KHẨU'),
-                        TextFormField(
-                          controller: _password,
-                          obscureText: _hidePassword,
-                          textInputAction: TextInputAction.done,
-                          onFieldSubmitted: (_) => _login(),
-                          style: GoogleFonts.inter(
-                              color: AppColors.textPrimary, fontSize: 14),
-                          decoration: InputDecoration(
-                            hintText: 'Nhập mật khẩu',
-                            prefixIcon: const Icon(Icons.lock_outline_rounded),
-                            suffixIcon: IconButton(
-                              onPressed: () => setState(
-                                  () => _hidePassword = !_hidePassword),
-                              icon: Icon(
-                                _hidePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                                size: 20,
-                              ),
-                            ),
-                          ),
-                          validator: (v) => v == null || v.isEmpty
-                              ? 'Vui lòng nhập mật khẩu.'
-                              : null,
-                        ),
-
-                        // ── Forgot password ────────────────────
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                            onPressed: _loading ? null : _forgotPassword,
-                            child: Text(
-                              'Quên mật khẩu?',
-                              style: GoogleFonts.inter(
-                                color: AppColors.accent,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-
-                        // ── Login Button ───────────────────────
-                        GlowButton(
-                          label: 'Đăng nhập',
-                          icon: Icons.arrow_forward_rounded,
-                          onPressed: _loading ? null : _login,
-                          isLoading: _loading,
-                        ),
-                        const SizedBox(height: 28),
-
-                        // ── Divider ────────────────────────────
-                        Row(children: [
-                          Expanded(
-                              child: Divider(
-                                  color: AppColors.textMuted
-                                      .withValues(alpha: .3))),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            child: Text('hoặc',
-                                style: GoogleFonts.inter(
-                                    color: AppColors.textMuted, fontSize: 12)),
-                          ),
-                          Expanded(
-                              child: Divider(
-                                  color: AppColors.textMuted
-                                      .withValues(alpha: .3))),
-                        ]),
-                        const SizedBox(height: 20),
-
-                        // ── Google Sign In ──────────────────────
-                        Container(
-                          decoration: BoxDecoration(
-                            gradient: AppGradients.card,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: AppColors.textMuted.withValues(alpha: .2),
-                            ),
-                          ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(14),
-                              onTap: _loading
-                                  ? null
-                                  : () {
-                                      // TODO: Implement Google Sign In
-                                      _showError('Tính năng đang phát triển');
-                                    },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 20, vertical: 14),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Image.network(
-                                      'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg',
-                                      width: 20,
-                                      height: 20,
-                                      errorBuilder: (_, __, ___) => const Icon(
-                                          Icons.g_mobiledata,
-                                          size: 24,
-                                          color: AppColors.accent),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Text(
-                                      'Đăng nhập bằng Google',
-                                      style: GoogleFonts.inter(
-                                        color: AppColors.textPrimary,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
+                padding: EdgeInsets.symmetric(
+                  horizontal: wide ? 36 : 20,
+                  vertical: 28,
+                ),
+                child: wide
+                    ? ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 980),
+                        child: Container(
+                          decoration: AppDeco.card(radius: 26),
+                          clipBehavior: Clip.antiAlias,
+                          child: IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  flex: 5,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(40),
+                                    decoration: const BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          Color(0xFF0A2444),
+                                          Color(0xFF0F3D6E),
+                                          Color(0xFF0072FF),
+                                        ],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
                                       ),
                                     ),
-                                  ],
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const _LoginBrand(lightText: true),
+                                        const SizedBox(height: 36),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Nền tảng giao hàng &\nđiều phối thông minh',
+                                              style: GoogleFonts.inter(
+                                                color: Colors.white,
+                                                fontSize: 28,
+                                                fontWeight: FontWeight.w900,
+                                                height: 1.2,
+                                                letterSpacing: -.4,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 14),
+                                            Text(
+                                              'Kết nối liền mạch giữa Khách hàng, Shipper, Gian hàng Đồ ăn và Quản trị hệ thống trên cùng một nền tảng.',
+                                              style: GoogleFonts.inter(
+                                                color: Colors.white
+                                                    .withValues(alpha: .82),
+                                                fontSize: 13.5,
+                                                height: 1.5,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 24),
+                                            for (final item in const [
+                                              (
+                                                Icons.local_shipping_rounded,
+                                                'Giao hàng · Đặt xe máy · Đồ ăn nhanh'
+                                              ),
+                                              (
+                                                Icons.map_rounded,
+                                                'Theo dõi hành trình & ảnh minh chứng GPS'
+                                              ),
+                                              (
+                                                Icons.account_balance_wallet_rounded,
+                                                'Ví điện tử, Xu thưởng & hỗ trợ CSKH 24/7'
+                                              ),
+                                            ])
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                    bottom: 12),
+                                                child: Row(
+                                                  children: [
+                                                    Container(
+                                                      width: 32,
+                                                      height: 32,
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.white
+                                                            .withValues(
+                                                                alpha: .16),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(10),
+                                                      ),
+                                                      child: Icon(item.$1,
+                                                          color: Colors.white,
+                                                          size: 17),
+                                                    ),
+                                                    const SizedBox(width: 12),
+                                                    Expanded(
+                                                      child: Text(
+                                                        item.$2,
+                                                        style:
+                                                            GoogleFonts.inter(
+                                                          color: Colors.white,
+                                                          fontSize: 13,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 20),
+                                        Text(
+                                          'ShipMatch AI · Web & Android',
+                                          style: GoogleFonts.inter(
+                                            color: Colors.white
+                                                .withValues(alpha: .65),
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                Expanded(
+                                  flex: 5,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(40),
+                                    child: formContent,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        const SizedBox(height: 20),
-
-                        // ── Register Link ──────────────────────
-                        OutlineGlowButton(
-                          label: 'Tạo tài khoản mới',
-                          icon: Icons.person_add_alt_1_outlined,
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                                builder: (_) => const RegisterScreen()),
-                          ),
+                      )
+                    : ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: Container(
+                          padding: const EdgeInsets.all(24),
+                          decoration: AppDeco.card(radius: 22),
+                          child: formContent,
                         ),
-                        const SizedBox(height: 32),
-
-                        // ── Footer ─────────────────────────────
-                        Center(
-                          child: Text(
-                            '© 2026 ShipMatch AI · Giao hàng thông minh',
-                            style: GoogleFonts.inter(
-                                color: AppColors.textMuted, fontSize: 11),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                      ),
               ),
             ),
           ),
@@ -348,26 +453,34 @@ String? _validateEmail(String? value) {
 
 // ─── Brand Header ──────────────────────────────────────────────────────────────
 class _LoginBrand extends StatelessWidget {
-  const _LoginBrand();
+  const _LoginBrand({this.lightText = false});
+  final bool lightText;
 
   @override
   Widget build(BuildContext context) => Row(children: [
         Container(
-          width: 56,
-          height: 56,
+          width: 52,
+          height: 52,
           decoration: BoxDecoration(
-            gradient: AppGradients.accent,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(15),
             boxShadow: [
               BoxShadow(
-                color: AppColors.accent.withValues(alpha: .4),
-                blurRadius: 20,
-                offset: const Offset(0, 6),
+                color: AppColors.accent.withValues(alpha: .35),
+                blurRadius: 16,
+                offset: const Offset(0, 5),
               )
             ],
           ),
-          child: const Icon(Icons.local_shipping_rounded,
-              color: Colors.white, size: 28),
+          clipBehavior: Clip.antiAlias,
+          child: Image.asset(
+            'assets/images/app_logo.png',
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => Container(
+              decoration: BoxDecoration(gradient: AppGradients.accent),
+              child: const Icon(Icons.local_shipping_rounded,
+                  color: Colors.white, size: 26),
+            ),
+          ),
         ),
         const SizedBox(width: 14),
         Column(
@@ -376,7 +489,7 @@ class _LoginBrand extends StatelessWidget {
             Text(
               'ShipMatch',
               style: GoogleFonts.inter(
-                color: AppColors.textPrimary,
+                color: lightText ? Colors.white : AppColors.textPrimary,
                 fontSize: 22,
                 fontWeight: FontWeight.w900,
                 letterSpacing: -.5,
@@ -385,7 +498,7 @@ class _LoginBrand extends StatelessWidget {
             Text(
               'AI DELIVERY PLATFORM',
               style: GoogleFonts.inter(
-                color: AppColors.accent,
+                color: lightText ? Colors.white70 : AppColors.accent,
                 fontSize: 9,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.8,

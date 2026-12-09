@@ -203,12 +203,6 @@ router.post('/', requireAuth, async (req, res, next) => {
         }
         const [service] = await sharedRates(weight, serviceType);
         if (!service) return res.status(409).json({ message: missingRateMessage });
-        const [banned] = await db.execute('SELECT name, keyword FROM prohibited_goods WHERE is_active=1');
-        const matched = banned.find(item =>
-          description.toLocaleLowerCase('vi').includes(String(item.keyword).toLocaleLowerCase('vi')));
-        if (matched) {
-          return res.status(422).json({ message: `Hàng hóa không nhận vận chuyển: ${matched.name}.` });
-        }
         const point = value => typeof value?.latitude === 'number' && typeof value?.longitude === 'number' &&
           Number.isFinite(value.latitude) && Number.isFinite(value.longitude) &&
           Math.abs(value.latitude) <= 90 && Math.abs(value.longitude) <= 180;
@@ -780,15 +774,7 @@ router.get('/:id', requireAuth, async (req, res, next) => {
       [orderId]
     );
 
-    // Lấy ghi chú
-    const [notes] = await db.execute(
-      `SELECT ordn.id, ordn.content, u.full_name as created_by_name, u.role as created_by_role, ordn.created_at
-       FROM order_notes ordn
-       LEFT JOIN users u ON ordn.created_by = u.id
-       WHERE ordn.order_id = ?
-       ORDER BY ordn.created_at DESC`,
-      [orderId]
-    );
+    const notes = [];
 
     // Lấy đánh giá của khách hàng cho đơn này (nếu có)
     const [[review]] = await db.execute(
@@ -1160,16 +1146,15 @@ router.post('/:id/notes', requireAuth, async (req, res, next) => {
       return res.status(403).json({ message: 'Truy cập bị từ chối' });
     }
 
-    const [result] = await db.execute(
-      `INSERT INTO order_notes (order_id, content, created_by, created_by_role, created_at)
-       VALUES (?, ?, ?, ?, NOW())`,
-      [orderId, note, req.auth.sub, req.auth.role]
+    await db.execute(
+      `UPDATE orders SET notes = CASE WHEN notes IS NULL OR notes = '' THEN ? ELSE CONCAT(notes, '\n', ?) END WHERE id = ?`,
+      [note, note, orderId]
     );
 
     return res.status(201).json({
       message: 'Ghi chú được thêm thành công',
       note: {
-        id: result.insertId,
+        id: Number(orderId),
         content: note,
         created_by: req.auth.sub,
         created_at: new Date().toISOString()
@@ -1199,14 +1184,10 @@ router.get('/:id/notes', requireAuth, async (req, res, next) => {
       return res.status(403).json({ message: 'Truy cập bị từ chối' });
     }
 
-    const [notes] = await db.execute(
-      `SELECT ordn.id, ordn.content, u.full_name as created_by_name, u.role as created_by_role, ordn.created_at
-       FROM order_notes ordn
-       LEFT JOIN users u ON ordn.created_by = u.id
-       WHERE ordn.order_id = ?
-       ORDER BY ordn.created_at DESC`,
-      [orderId]
-    );
+    const [[orderRow]] = await db.execute(`SELECT notes, created_at FROM orders WHERE id = ?`, [orderId]);
+    const notes = orderRow && orderRow.notes
+      ? [{ id: Number(orderId), content: orderRow.notes, created_at: orderRow.created_at }]
+      : [];
 
     return res.json({
       message: 'Danh sách ghi chú',

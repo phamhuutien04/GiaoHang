@@ -201,10 +201,6 @@ router.post('/quotes',authorize('customer'),async(req,res,next)=>{
       if (!service) return res.status(409).json({ message: missingRateMessage });
     }
     if(weight<Number(service.min_weight_kg)||weight>Number(service.max_weight_kg))return res.status(422).json({message:`Khối lượng phải nằm trong khoảng ${service.min_weight_kg}–${service.max_weight_kg} kg.`});
-    const [banned]=await db.execute('SELECT name,keyword FROM prohibited_goods WHERE is_active=1');
-    const descriptionFolded=description.toLocaleLowerCase('vi');
-    const matched=banned.find(item=>descriptionFolded.includes(String(item.keyword).toLocaleLowerCase('vi')));
-    if(matched)return res.status(422).json({message:`Hàng hóa thuộc danh mục không nhận vận chuyển: ${matched.name}.`});
     if(distanceKm>Number(service.max_distance_km))return res.status(422).json({message:`Tuyến dài ${distanceKm} km, vượt giới hạn ${service.max_distance_km} km của dịch vụ.`});
     const pricingSettings = await getPricingSettings();
     const {
@@ -228,7 +224,7 @@ router.post('/quotes',authorize('customer'),async(req,res,next)=>{
 });
 
 router.get('/admin',requireAdmin,async(_req,res,next)=>{
-  try{const [services]=await db.execute('SELECT * FROM service_pricing ORDER BY city,service_type,min_weight_kg');const [goods]=await db.execute('SELECT * FROM prohibited_goods ORDER BY name');const [discounts]=await db.execute('SELECT id,code,discount_type AS discountType,discount_value AS discountValue,max_discount AS maxDiscount,min_order_amount AS minOrderAmount,starts_at AS startsAt,expires_at AS expiresAt,is_active AS isActive FROM discount_codes ORDER BY created_at DESC');res.json({services,prohibitedGoods:goods,discounts});}catch(e){next(e);}
+  try{const [services]=await db.execute('SELECT * FROM service_pricing ORDER BY city,service_type,min_weight_kg');const [discounts]=await db.execute('SELECT id,code,discount_type AS discountType,discount_value AS discountValue,max_discount AS maxDiscount,min_order_amount AS minOrderAmount,starts_at AS startsAt,expires_at AS expiresAt,is_active AS isActive FROM discount_codes ORDER BY created_at DESC');res.json({services,prohibitedGoods:[],discounts});}catch(e){next(e);}
 });
 function validateService(b){return serviceTypes.has(b.serviceType)&&typeof b.city==='string'&&b.city.trim().length>0&&b.city.trim().length<=100&&['minWeightKg','maxWeightKg','baseFee','perKmFee','includedDistanceKm','includedWeightKg','feePerKg','serviceSurcharge','bulkySurcharge','maxDistanceKm','estimatedHours'].every(k=>finite(b[k])&&Number(b[k])>=0)&&Number(b.maxWeightKg)>=Number(b.minWeightKg)&&Number(b.maxDistanceKm)>0&&Number(b.estimatedHours)>0&&(b.maxDimensionCm==null||positive(b.maxDimensionCm))&&(b.volumeDivisor==null||positive(b.volumeDivisor))&&(b.isActive===undefined||typeof b.isActive==='boolean');}
 function serviceValues(b){return[b.serviceType,b.city.trim(),b.minWeightKg,b.maxWeightKg,b.baseFee,b.perKmFee,b.includedDistanceKm,b.includedWeightKg,b.feePerKg,b.serviceSurcharge,b.bulkySurcharge,b.maxDimensionCm||null,b.volumeDivisor||null,b.maxDistanceKm,b.estimatedHours,b.isActive===false?0:1];}
