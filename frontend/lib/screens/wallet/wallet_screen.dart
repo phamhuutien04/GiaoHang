@@ -457,6 +457,8 @@ class _WalletScreenState extends State<WalletScreen> {
     }
   }
 
+  int _visibleTxnCount = 6;
+
   void _refresh() => setState(() {
         _walletFuture = _loadWallet();
         _coinsFuture = _auth.getCoins().catchError((_) => <String, dynamic>{});
@@ -1293,8 +1295,8 @@ class _WalletScreenState extends State<WalletScreen> {
                         ),
                       ),
                     )
-                  else
-                    ...transactions.map((tx) {
+                  else ...[
+                    ...transactions.take(_visibleTxnCount).map((tx) {
                       final type = tx['type'] as String;
                       final amount = (tx['amount'] as num?)?.toDouble() ?? 0.0;
                       final desc = (tx['description'] as String? ?? '')
@@ -1405,7 +1407,38 @@ class _WalletScreenState extends State<WalletScreen> {
                           ],
                         ),
                       );
-                    }).toList(),
+                    }),
+                    if (transactions.length > _visibleTxnCount ||
+                        _visibleTxnCount > 6)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (transactions.length > _visibleTxnCount)
+                              OutlinedButton.icon(
+                                onPressed: () =>
+                                    setState(() => _visibleTxnCount += 6),
+                                icon: const Icon(Icons.expand_more_rounded,
+                                    size: 18),
+                                label: Text(
+                                    'Xem thêm (còn ${transactions.length - _visibleTxnCount} giao dịch)'),
+                              ),
+                            if (transactions.length > _visibleTxnCount &&
+                                _visibleTxnCount > 6)
+                              const SizedBox(width: 8),
+                            if (_visibleTxnCount > 6)
+                              TextButton.icon(
+                                onPressed: () =>
+                                    setState(() => _visibleTxnCount = 6),
+                                icon: const Icon(Icons.expand_less_rounded,
+                                    size: 18),
+                                label: const Text('Thu gọn'),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ],
               ),
             );

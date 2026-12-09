@@ -18,6 +18,7 @@ class _DriverHomeState extends State<_DriverHome> {
   bool _savingAvailability = false;
   bool _locating = false;
   String? _currentLocation;
+  int _visibleHistoryCount = 4;
 
   Future<void> _updateCurrentLocation() async {
     setState(() => _locating = true);
@@ -104,7 +105,10 @@ class _DriverHomeState extends State<_DriverHome> {
         'pickup_in_progress' => isRide ? 'Đã đến điểm đón' : 'Đã đến điểm lấy',
         'picked_up' => isRide ? 'Đã đón khách' : 'Đã lấy hàng',
         'delivery_in_progress' => isRide ? 'Đang chở khách' : 'Đang giao hàng',
+        'return_in_progress' => 'Đang quay về trả hàng',
+        'returned' => 'Đã trả hàng',
         'delivered' => isRide ? 'Hoàn tất chuyến xe' : 'Giao hàng thành công',
+        'delivery_failed' => 'Giao thất bại',
         'cancelled' => 'Đã hủy',
         _ => status,
       };
@@ -779,8 +783,12 @@ class _DriverHomeState extends State<_DriverHome> {
                         icon: Icons.route_outlined,
                         text: 'Chuyến giao hoàn tất sẽ hiển thị tại đây.');
                   }
+                  final shownOrders =
+                      orders.take(_visibleHistoryCount).toList();
+                  final remainingOrders = orders.length - shownOrders.length;
                   return Column(
-                    children: orders.take(10).map((o) {
+                    children: [
+                      ...shownOrders.map((o) {
                       final status = (o['currentStatus'] ?? o['status'] ?? '')
                           .toString();
                       final isDelivered = status == 'delivered';
@@ -865,7 +873,37 @@ class _DriverHomeState extends State<_DriverHome> {
                           ],
                         ),
                       );
-                    }).toList(),
+                    }),
+                      if (remainingOrders > 0 || _visibleHistoryCount > 4)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              if (remainingOrders > 0)
+                                OutlinedButton.icon(
+                                  onPressed: () => setState(
+                                      () => _visibleHistoryCount += 5),
+                                  icon: const Icon(Icons.expand_more_rounded,
+                                      size: 18),
+                                  label: Text(
+                                      'Xem thêm (còn $remainingOrders chuyến)'),
+                                ),
+                              if (remainingOrders > 0 &&
+                                  _visibleHistoryCount > 4)
+                                const SizedBox(width: 8),
+                              if (_visibleHistoryCount > 4)
+                                TextButton.icon(
+                                  onPressed: () => setState(
+                                      () => _visibleHistoryCount = 4),
+                                  icon: const Icon(Icons.expand_less_rounded,
+                                      size: 18),
+                                  label: const Text('Thu gọn'),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
                   );
                 },
               ),

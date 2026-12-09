@@ -260,13 +260,17 @@ class _DriverMapViewState extends State<_DriverMapView> {
     String? proofImageBase64;
     String? note;
     if (!isRide &&
-        (status == 'pickup_in_progress' || status == 'delivery_in_progress')) {
+        (status == 'pickup_in_progress' ||
+            status == 'delivery_in_progress' ||
+            status == 'return_in_progress')) {
       final isPickup = status == 'pickup_in_progress';
+      final isReturnComplete = status == 'return_in_progress';
       final pos = _simPosition ?? _position;
+      final usePickupCoords = isPickup || isReturnComplete;
       final fallbackLat = _tripCoordinate(
-          trip[isPickup ? 'pickupLatitude' : 'deliveryLatitude'], 90);
+          trip[usePickupCoords ? 'pickupLatitude' : 'deliveryLatitude'], 90);
       final fallbackLon = _tripCoordinate(
-          trip[isPickup ? 'pickupLongitude' : 'deliveryLongitude'], 180);
+          trip[usePickupCoords ? 'pickupLongitude' : 'deliveryLongitude'], 180);
       final isFood = !isRide &&
           (trip['isFood'] == true ||
               trip['businessId'] != null ||
@@ -279,9 +283,11 @@ class _DriverMapViewState extends State<_DriverMapView> {
         context,
         isPickup: isPickup,
         isFood: isFood,
+        isReturnComplete: isReturnComplete,
         orderCode: trip['orderCode']?.toString(),
         driverName: _driverName,
-        address: trip[isPickup ? 'pickupAddress' : 'deliveryAddress']?.toString(),
+        address: trip[usePickupCoords ? 'pickupAddress' : 'deliveryAddress']
+            ?.toString(),
         latitude: pos?.latitude ?? fallbackLat,
         longitude: pos?.longitude ?? fallbackLon,
       );
@@ -303,7 +309,7 @@ class _DriverMapViewState extends State<_DriverMapView> {
             content: Text(
                 res['message']?.toString() ?? 'Đã cập nhật trạng thái.')),
       );
-      if (nextStatus == 'delivered') {
+      if (nextStatus == 'delivered' || nextStatus == 'returned') {
         _stopSimulation(reset: true);
         _stopLiveNavigation();
         widget.onDelivered();
@@ -362,6 +368,54 @@ class _DriverMapViewState extends State<_DriverMapView> {
         ),
       );
       widget.onDelivered();
+    } on AuthException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _advancing = false);
+    }
+  }
+
+  Future<void> _startParcelReturn(Map<String, dynamic> trip) async {
+    if (_advancing) return;
+    final id = (trip['id'] as num).toInt();
+    final pos = _simPosition ?? _position;
+    final fallbackLat = _tripCoordinate(trip['deliveryLatitude'], 90);
+    final fallbackLon = _tripCoordinate(trip['deliveryLongitude'], 180);
+    final result = await showProofPhotoDialog(
+      context,
+      isPickup: false,
+      isMissedCallReturn: true,
+      orderCode: trip['orderCode']?.toString(),
+      driverName: _driverName,
+      address: trip['deliveryAddress']?.toString(),
+      latitude: pos?.latitude ?? fallbackLat,
+      longitude: pos?.longitude ?? fallbackLon,
+    );
+    if (result == null || !mounted) return;
+    setState(() => _advancing = true);
+    try {
+      final res = await _auth.startParcelReturn(
+        id,
+        proofImageBase64: result.base64DataUrl,
+        note: result.note,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res['message']?.toString() ??
+                'Đã ghi nhận 3 cuộc gọi nhỡ. Quay về điểm lấy để trả hàng.',
+          ),
+        ),
+      );
+      setState(() {
+        _stopSimulation(reset: true);
+        _stopLiveNavigation();
+        _activity = _auth.driverActivity();
+      });
     } on AuthException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -449,7 +503,8 @@ class _DriverMapViewState extends State<_DriverMapView> {
                       'driver_accepted',
                       'pickup_in_progress',
                       'picked_up',
-                      'delivery_in_progress'
+                      'delivery_in_progress',
+                      'return_in_progress',
                     }.contains(trip['currentStatus']) &&
                     trip['id'] is num,
               )
@@ -477,24 +532,39 @@ class _DriverMapViewState extends State<_DriverMapView> {
           final id = (trip['id'] as num).toInt();
           final isRide = _isRideTrip(trip);
           final currentStatus = trip['currentStatus']?.toString() ?? '';
-          final goingToPickup = const {'driver_accepted', 'pickup_in_progress'}
-              .contains(currentStatus);
+          final isReturning = currentStatus == 'return_in_progress';
+          final goingToPickup = const {
+            'driver_accepted',
+            'pickup_in_progress',
+            'return_in_progress',
+          }.contains(currentStatus);
           final endpoint = goingToPickup ? 'pickup' : 'delivery';
-          final endpointLabel = goingToPickup
-              ? (isRide ? 'Điểm đón khách' : 'Điểm lấy hàng')
-              : (isRide ? 'Điểm đến' : 'Điểm giao hàng');
+          final endpointLabel = isReturning
+              ? 'Điểm trả hàng (Người gửi)'
+              : (goingToPickup
+                  ? (isRide ? 'Điểm đón khách' : 'Điểm lấy hàng')
+                  : (isRide ? 'Điểm đến' : 'Điểm giao hàng'));
           final latitude = _tripCoordinate(trip['${endpoint}Latitude'], 90);
           final longitude = _tripCoordinate(trip['${endpoint}Longitude'], 180);
           final orderPickupLat = _tripCoordinate(trip['pickupLatitude'], 90);
           final orderPickupLon = _tripCoordinate(trip['pickupLongitude'], 180);
+          final orderDeliveryLat = _tripCoordinate(trip['deliveryLatitude'], 90);
+          final orderDeliveryLon =
+              _tripCoordinate(trip['deliveryLongitude'], 180);
           final address = trip['${endpoint}Address']?.toString() ?? '';
           final position = _position;
-          final fallbackOriginLat =
-              !goingToPickup && position == null ? orderPickupLat : null;
-          final fallbackOriginLon =
-              !goingToPickup && position == null ? orderPickupLon : null;
-          final startLat = position?.latitude ?? fallbackOriginLat;
-          final startLon = position?.longitude ?? fallbackOriginLon;
+          final fallbackOriginLat = isReturning
+              ? (position?.latitude ?? orderDeliveryLat)
+              : (!goingToPickup && position == null ? orderPickupLat : null);
+          final fallbackOriginLon = isReturning
+              ? (position?.longitude ?? orderDeliveryLon)
+              : (!goingToPickup && position == null ? orderPickupLon : null);
+          final startLat = isReturning
+              ? (orderDeliveryLat ?? position?.latitude)
+              : (position?.latitude ?? fallbackOriginLat);
+          final startLon = isReturning
+              ? (orderDeliveryLon ?? position?.longitude)
+              : (position?.longitude ?? fallbackOriginLon);
           final hasDestination = latitude != null && longitude != null;
           final MapCoordinates? simStart = startLat != null && startLon != null
               ? (latitude: startLat, longitude: startLon)
@@ -508,10 +578,16 @@ class _DriverMapViewState extends State<_DriverMapView> {
               ? (latitude: latitude, longitude: longitude)
               : null;
           final effectiveDriverPos = _simPosition ??
-              position ??
-              (!goingToPickup && orderPickupLat != null && orderPickupLon != null
-                  ? (latitude: orderPickupLat, longitude: orderPickupLon)
-                  : null);
+              (isReturning
+                  ? (orderDeliveryLat != null && orderDeliveryLon != null
+                      ? (latitude: orderDeliveryLat, longitude: orderDeliveryLon)
+                      : position)
+                  : (position ??
+                      (!goingToPickup &&
+                              orderPickupLat != null &&
+                              orderPickupLon != null
+                          ? (latitude: orderPickupLat, longitude: orderPickupLon)
+                          : null)));
           final rawPinDist = effectiveDriverPos != null && hasDestination
               ? routeDistanceMeters(
                   effectiveDriverPos.latitude,
@@ -534,7 +610,8 @@ class _DriverMapViewState extends State<_DriverMapView> {
               : (rawPinDist ?? roadEndDist);
           final requires500m = currentStatus == 'driver_accepted' ||
               currentStatus == 'pickup_in_progress' ||
-              currentStatus == 'delivery_in_progress';
+              currentStatus == 'delivery_in_progress' ||
+              currentStatus == 'return_in_progress';
           final within500m = distanceToTargetMeters != null &&
               distanceToTargetMeters <= _arrivalRadiusMeters;
           final canAdvance = !requires500m || within500m;
@@ -633,6 +710,12 @@ class _DriverMapViewState extends State<_DriverMapView> {
                         : 'Chụp minh chứng & Giao thành công'),
                 icon: Icons.verified_rounded,
                 color: AppColors.success,
+              ),
+            'return_in_progress' => (
+                step: 'Hoàn trả · Đang quay về trả hàng cho người gửi',
+                label: 'Chụp minh chứng & Hoàn trả hàng',
+                icon: Icons.assignment_return_rounded,
+                color: AppColors.warning,
               ),
             _ => null,
           };
@@ -1185,6 +1268,35 @@ class _DriverMapViewState extends State<_DriverMapView> {
                                       size: 18),
                                   label: Text(
                                     'Khách bom đơn (chụp 3 cuộc gọi / 10p)',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (!isRide &&
+                                  !isFood &&
+                                  currentStatus == 'delivery_in_progress') ...[
+                                const SizedBox(height: 8),
+                                OutlinedButton.icon(
+                                  onPressed: _advancing
+                                      ? null
+                                      : () => _startParcelReturn(trip),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.error,
+                                    side: BorderSide(
+                                      color: AppColors.error
+                                          .withValues(alpha: .65),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 11),
+                                  ),
+                                  icon: const Icon(
+                                      Icons.assignment_return_outlined,
+                                      size: 18),
+                                  label: Text(
+                                    'Người nhận không lấy hàng (3 cuộc gọi nhỡ / 10p)',
                                     style: GoogleFonts.inter(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w700,

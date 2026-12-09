@@ -7,8 +7,8 @@ const _sections = {
   'payments': 'Thanh toán',
   'wallets': 'Ví điện tử',
   'transactions': 'Giao dịch ví',
-  'vnpay': 'VNPay',
   'reviews': 'Đánh giá',
+  'support': 'Tin nhắn CSKH',
   'management': 'Quản lý và xét duyệt',
   'security': 'Cài đặt bảo mật',
 };
@@ -19,13 +19,13 @@ const _navigation = {
     'orders': Icons.local_shipping_outlined,
     'users': Icons.group_outlined,
     'management': Icons.fact_check_outlined,
+    'support': Icons.support_agent_rounded,
     'reviews': Icons.star_border_rounded,
   },
   'Tài chính': {
     'payments': Icons.credit_card_outlined,
     'wallets': Icons.account_balance_wallet_outlined,
     'transactions': Icons.swap_horiz_rounded,
-    'vnpay': Icons.account_balance_outlined,
   },
 };
 
@@ -35,6 +35,7 @@ const _descriptions = {
   'orders': 'Tìm đơn hàng và kiểm tra trạng thái, địa chỉ, lịch sử giao nhận.',
   'users': 'Tra cứu thông tin và trạng thái tài khoản.',
   'management': 'Xét duyệt hồ sơ tài xế, phương tiện và xử lý tài khoản.',
+  'support': 'Nhận và phản hồi tin nhắn hỗ trợ từ Khách hàng, Người bán và Shipper.',
   'reviews': 'Tra cứu điểm và nhận xét sau giao hàng.',
   'payments': 'Kiểm tra các khoản thanh toán theo đơn hàng.',
   'wallets': 'Tra cứu số dư và trạng thái ví của người dùng.',

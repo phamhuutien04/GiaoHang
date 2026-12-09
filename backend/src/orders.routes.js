@@ -10,6 +10,7 @@ const { deliveryDiscount } = require('./services/delivery-discount');
 const { geocodeAddress } = require('./services/geocode');
 const { getPricingSettings } = require('./services/system-settings');
 const { spendCoinsForOrder, refundCoinsForOrder, ensureCoinTables } = require('./services/coins');
+const { createNotification, notifyBusinessOwner } = require('./services/notifications');
 const router = express.Router();
 
 let paymentColsReady = false;
@@ -411,6 +412,16 @@ router.post('/', requireAuth, async (req, res, next) => {
             );
           }
           await conn.commit();
+          if (totalPayable > 0) {
+            await createNotification({
+              userId: req.auth.sub,
+              role: 'customer',
+              type: 'wallet',
+              title: `Trừ ${totalPayable.toLocaleString('vi-VN')} đ thanh toán đơn ${orderNumber}`,
+              body: `Đã thanh toán qua Ví ShipMatch. Số dư còn lại: ${(currentBalance - totalPayable).toLocaleString('vi-VN')} đ.`,
+              orderId,
+            });
+          }
         } catch (err) {
           if (conn) await conn.rollback();
           throw err;
@@ -499,6 +510,27 @@ router.post('/', requireAuth, async (req, res, next) => {
       const matchedDriver = canMatchDriver
         ? await DriverMatchingService.proposeNearestDriver(orderId)
         : null;
+
+      await createNotification({
+        userId: req.auth.sub,
+        role: 'customer',
+        type: 'order',
+        title: isRide
+          ? `Đã đặt chuyến xe ${orderNumber}`
+          : (validBusinessId ? `Đã đặt đồ ăn ${orderNumber}` : `Đã tạo đơn giao hàng ${orderNumber}`),
+        body: matchedDriver
+          ? 'Hệ thống đã tìm thấy tài xế gần nhất và gửi yêu cầu nhận đơn.'
+          : 'Đơn của bạn đang tìm tài xế gần nhất.',
+        orderId,
+      });
+      if (validBusinessId) {
+        await notifyBusinessOwner(validBusinessId, {
+          type: 'order',
+          title: `Đơn đặt món mới ${orderNumber}`,
+          body: `${description ? description.slice(0, 120) : 'Khách vừa đặt món mới'} · Đang tìm shipper đến quán lấy món.`,
+          orderId,
+        });
+      }
 
       return res.status(201).json({
         message: isRide ? 'Đặt chuyến xe thành công' : 'Đơn hàng được tạo thành công',
@@ -935,6 +967,28 @@ router.patch('/:id/cancel', requireAuth, async (req, res, next) => {
       orderId: order.id,
       orderCode: order.order_code,
     });
+
+    await createNotification({
+      userId: req.auth.sub,
+      role: 'customer',
+      type: refundedAmount > 0 || refundedCoins > 0 ? 'wallet' : 'warning',
+      title: `Đã hủy đơn ${order.order_code || '#' + order.id}`,
+      body: refundedAmount > 0 || refundedCoins > 0
+        ? [
+            refundedAmount > 0 ? `Hoàn ${refundedAmount.toLocaleString('vi-VN')} đ vào ví.` : '',
+            refundedCoins > 0 ? `Hoàn ${refundedCoins} xu thưởng.` : '',
+          ].filter(Boolean).join(' ')
+        : `Lý do: ${reason}`,
+      orderId: order.id,
+    });
+    if (order.business_id) {
+      await notifyBusinessOwner(order.business_id, {
+        type: 'warning',
+        title: `Khách đã hủy đơn ${order.order_code || '#' + order.id}`,
+        body: `Lý do: ${reason}`,
+        orderId: order.id,
+      });
+    }
 
     return res.json({
       message: refundedAmount > 0

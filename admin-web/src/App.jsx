@@ -7,6 +7,7 @@ const money = value => new Intl.NumberFormat('vi-VN', { style: 'currency', curre
 const date = value => value ? new Date(value).toLocaleDateString('vi-VN') : '—';
 const nav = [
   { id: 'overview', label: 'Tổng quan', icon: 'bi-grid-1x2-fill' },
+  { id: 'support', label: 'Tin nhắn CSKH', icon: 'bi-headset' },
   ...reportNav.filter(item => ['orders', 'reviews'].includes(item.id)),
   { id: 'users', label: 'Tài khoản', icon: 'bi-people-fill' },
   { id: 'drivers', label: 'Hồ sơ tài xế', icon: 'bi-person-vcard-fill' },
@@ -147,6 +148,7 @@ function App() {
         {page === 'drivers' && <Drivers inspect={row => setDetail({ kind: page, row })} data={data} search={search} setSearch={setSearch} review={(row, status) => setModal({ type: 'driver-review', row, status })} />}
         {page === 'vehicles' && <Vehicles inspect={row => setDetail({ kind: page, row })} data={data} search={search} setSearch={setSearch} review={(row, status) => setModal({ type: 'vehicle-review', row, status })} />}
         {page === 'withdrawals' && <Withdrawals data={data} search={search} setSearch={setSearch} review={(row, status) => setModal({ type: 'withdrawal-review', row, status })} />}
+        {page === 'support' && <SupportInbox />}
         {page === 'businesses' && <Businesses inspect={row => setDetail({ kind: page, row })} data={data} search={search} setSearch={setSearch} update={(row, status) => mutate(`/admin/businesses/${row.id}/status`, 'PATCH', { status }, 'Đã cập nhật trạng thái doanh nghiệp.')} />}
         {page === 'services' && <Services data={data} open={setModal} savePricing={payload => mutate('/admin/settings/pricing', 'PATCH', payload, 'Đã lưu cài đặt chiết khấu & áp dụng khối lượng cho các dịch vụ.')} />}
         {page === 'rules' && <Rules data={data} open={setModal} toggle={(kind, row, isActive) => mutate(`/services/admin/${kind}/${row.id}`, 'PATCH', { isActive }, 'Đã cập nhật trạng thái.')} />}
@@ -324,6 +326,112 @@ function serviceDefaults(row) { return { serviceType: row?.service_type || 'stan
 function servicePayload(f) { return { serviceType: f.serviceType, city: f.city.trim(), ...Object.fromEntries(['minWeightKg', 'maxWeightKg', 'baseFee', 'perKmFee', 'includedDistanceKm', 'includedWeightKg', 'feePerKg', 'serviceSurcharge', 'bulkySurcharge', 'maxDistanceKm', 'estimatedHours'].map(k => [k, Number(f[k])])), maxDimensionCm: f.maxDimensionCm === '' ? null : Number(f.maxDimensionCm), volumeDivisor: f.volumeDivisor === '' ? null : Number(f.volumeDivisor), isActive: Boolean(f.isActive) }; }
 function filter(rows, query, fields) { const q = query.trim().toLocaleLowerCase('vi'); return q ? rows.filter(row => fields.some(field => String(row[field] ?? '').toLocaleLowerCase('vi').includes(q))) : rows; }
 function pendingCount(rows) { return (rows || []).filter(row => row.status === 'pending').length; }
-function pageDescription(page) { return ({ security: 'Quản lý xác thực hai bước cho tài khoản quản trị.', overview: 'Theo dõi đơn hàng, người dùng và dòng tiền giao hàng.', orders: 'Tra cứu đơn hàng, người gửi, người nhận và lịch sử giao hàng.', payments: 'Theo dõi thanh toán cho các đơn hàng.', wallets: 'Tra cứu số dư và trạng thái ví của từng tài khoản.', transactions: 'Xem lịch sử tăng giảm số dư ví.', vnpay: 'Tra cứu kết quả giao dịch qua cổng VNPay.', reviews: 'Xem điểm và nhận xét sau khi giao hàng.', users: 'Tra cứu tài khoản và xử lý trạng thái truy cập.', drivers: 'Xem xét hồ sơ đăng ký hoạt động giao hàng.', vehicles: 'Xác minh phương tiện trước khi nhận đơn.', withdrawals: 'Kiểm tra và duyệt yêu cầu rút tiền về ngân hàng của tài xế.', businesses: 'Theo dõi thông tin và quyền hoạt động doanh nghiệp.', services: 'Thiết lập công khai dịch vụ và công thức tính cước.', rules: 'Quản lý hàng hóa hạn chế và chương trình ưu đãi.' })[page]; }
+function pageDescription(page) { return ({ support: 'Nhận và phản hồi tin nhắn CSKH từ Khách hàng, Người bán và Shipper.', security: 'Quản lý xác thực hai bước cho tài khoản quản trị.', overview: 'Theo dõi đơn hàng, người dùng và dòng tiền giao hàng.', orders: 'Tra cứu đơn hàng, người gửi, người nhận và lịch sử giao hàng.', payments: 'Theo dõi thanh toán cho các đơn hàng.', wallets: 'Tra cứu số dư và trạng thái ví của từng tài khoản.', transactions: 'Xem lịch sử tăng giảm số dư ví.', vnpay: 'Tra cứu kết quả giao dịch qua cổng VNPay.', reviews: 'Xem điểm và nhận xét sau khi giao hàng.', users: 'Tra cứu tài khoản và xử lý trạng thái truy cập.', drivers: 'Xem xét hồ sơ đăng ký hoạt động giao hàng.', vehicles: 'Xác minh phương tiện trước khi nhận đơn.', withdrawals: 'Kiểm tra và duyệt yêu cầu rút tiền về ngân hàng của tài xế.', businesses: 'Theo dõi thông tin và quyền hoạt động doanh nghiệp.', services: 'Thiết lập công khai dịch vụ và công thức tính cước.', rules: 'Quản lý hàng hóa hạn chế và chương trình ưu đãi.' })[page]; }
+
+function SupportInbox() {
+  const [threads, setThreads] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [selectedUser, setSelectedUser] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [reply, setReply] = useState('');
+  const [sending, setSending] = useState(false);
+
+  const loadThreads = useCallback(async () => {
+    try {
+      const res = await api('/support/admin/threads');
+      setThreads(res.threads || []);
+    } catch (_) {}
+  }, []);
+
+  const loadMessages = useCallback(async (uid) => {
+    if (!uid) return;
+    try {
+      const res = await api(`/support/admin/threads/${uid}/messages`);
+      setSelectedUser(res.user || null);
+      setMessages(res.messages || []);
+      loadThreads();
+    } catch (_) {}
+  }, [loadThreads]);
+
+  useEffect(() => {
+    loadThreads();
+    const t = setInterval(() => {
+      loadThreads();
+      if (selectedId) loadMessages(selectedId);
+    }, 5000);
+    return () => clearInterval(t);
+  }, [loadThreads, loadMessages, selectedId]);
+
+  async function handleSend(e) {
+    e.preventDefault();
+    if (!selectedId || !reply.trim() || sending) return;
+    setSending(true);
+    try {
+      await api(`/support/admin/threads/${selectedId}/messages`, {
+        method: 'POST',
+        body: { message: reply.trim() },
+      });
+      setReply('');
+      await loadMessages(selectedId);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="row g-3">
+      <div className="col-lg-4">
+        <div className="data-card p-2" style={{ maxHeight: 560, overflowY: 'auto' }}>
+          {threads.length === 0 && <Empty title="Chưa có tin nhắn CSKH" detail="Tin nhắn từ Khách hàng, Người bán và Shipper sẽ hiển thị tại đây." />}
+          {threads.map(t => (
+            <button
+              key={t.userId}
+              type="button"
+              onClick={() => { setSelectedId(t.userId); loadMessages(t.userId); }}
+              className={`w-100 text-start btn mb-1 p-2 border ${selectedId === t.userId ? 'btn-primary' : 'btn-light'}`}
+            >
+              <div className="d-flex justify-content-between align-items-center">
+                <strong className="text-truncate">{t.fullName || t.email}</strong>
+                {t.unreadCount > 0 && <span className="badge bg-danger">{t.unreadCount}</span>}
+              </div>
+              <div className="small opacity-75 text-truncate">{display(t.role)} · {t.lastMessage}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="col-lg-8">
+        <div className="data-card d-flex flex-column" style={{ height: 560 }}>
+          {!selectedId ? (
+            <div className="m-auto text-muted">Chọn một hội thoại bên trái để xem và phản hồi.</div>
+          ) : (
+            <>
+              <div className="p-3 border-bottom">
+                <strong>{selectedUser?.fullName || selectedUser?.email}</strong>
+                <div className="small text-muted">{display(selectedUser?.role)} · {selectedUser?.email}{selectedUser?.phone ? ` · ${selectedUser.phone}` : ''}</div>
+              </div>
+              <div className="flex-grow-1 p-3" style={{ overflowY: 'auto' }}>
+                {messages.map(m => {
+                  const isAdmin = m.senderRole === 'admin';
+                  return (
+                    <div key={m.id} className={`d-flex mb-2 ${isAdmin ? 'justify-content-end' : 'justify-content-start'}`}>
+                      <div className={`p-2 px-3 rounded-3 ${isAdmin ? 'bg-primary text-white' : 'bg-body-secondary'}`} style={{ maxWidth: '75%' }}>
+                        <div>{m.message}</div>
+                        <div className="small opacity-75 mt-1" style={{ fontSize: 11 }}>{new Date(m.createdAt).toLocaleString('vi-VN')}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <form onSubmit={handleSend} className="p-2 border-top d-flex gap-2">
+                <input className="form-control" placeholder="Nhập nội dung phản hồi cho người dùng..." value={reply} onChange={e => setReply(e.target.value)} />
+                <button className="btn btn-primary px-4" disabled={sending}>{sending ? '...' : 'Gửi'}</button>
+              </form>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default App;

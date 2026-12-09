@@ -493,6 +493,44 @@ class AuthService {
         'reviewNote': reviewNote,
       });
 
+  Future<Map<String, dynamic>> getMySupportMessages({bool markRead = false}) =>
+      _request('GET', '/support/my-messages${markRead ? '?markRead=1' : ''}');
+
+  Future<Map<String, dynamic>> sendMySupportMessage(String message) =>
+      _request('POST', '/support/my-messages', data: {'message': message});
+
+  Future<List<dynamic>> adminSupportThreads() async =>
+      (await _request('GET', '/support/admin/threads'))['threads']
+          as List<dynamic>;
+
+  Future<Map<String, dynamic>> adminSupportMessages(int userId) =>
+      _request('GET', '/support/admin/threads/$userId/messages');
+
+  Future<Map<String, dynamic>> adminReplySupport(int userId, String message) =>
+      _request('POST', '/support/admin/threads/$userId/messages',
+          data: {'message': message});
+
+  Future<Map<String, dynamic>> getNotifications() =>
+      _request('GET', '/notifications');
+
+  Future<void> markNotificationRead(int id) async {
+    await _request('PATCH', '/notifications/$id/read');
+  }
+
+  Future<void> markAllNotificationsRead() async {
+    await _request('POST', '/notifications/read-all');
+  }
+
+  Future<Map<String, dynamic>> startParcelReturn(
+    int orderId, {
+    required String proofImageBase64,
+    String? note,
+  }) =>
+      _request('POST', '/driver/orders/$orderId/start-return', data: {
+        'proofImageBase64': proofImageBase64,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      });
+
   Future<Map<String, dynamic>> reportFoodBombOrder(
     int orderId, {
     required String proofImageBase64,

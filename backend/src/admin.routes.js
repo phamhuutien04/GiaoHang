@@ -1,4 +1,4 @@
-const express=require('express');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const {requireAdmin}=require('./middleware/authorize');const {ensureWithdrawalTables}=require('./services/withdrawals');const {getPricingSettings,updatePricingSettings}=require('./services/system-settings');const router=express.Router();router.use(requireAuth,requireAdmin);
+const express=require('express');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const {requireAdmin}=require('./middleware/authorize');const {ensureWithdrawalTables}=require('./services/withdrawals');const {getPricingSettings,updatePricingSettings}=require('./services/system-settings');const {createNotification}=require('./services/notifications');const router=express.Router();router.use(requireAuth,requireAdmin);
 router.use(require('./admin-reports.routes'));
 router.get('/users',async(req,res,next)=>{try{const [users]=await db.execute('SELECT id,full_name AS fullName,email,role,status,created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 500');res.json({users});}catch(e){next(e);}});
 router.get('/users/:id',async(req,res,next)=>{try{const [[user]]=await db.execute('SELECT id,full_name AS fullName,email,role,status,created_at AS createdAt FROM users WHERE id=? LIMIT 1',[req.params.id]);if(!user)return res.status(404).json({message:'Không tìm thấy tài khoản.'});const [addresses]=await db.execute('SELECT id,label,contact_name AS contactName,contact_phone AS contactPhone,address_line AS addressLine,ward,district,city,is_default AS isDefault FROM addresses WHERE user_id=? ORDER BY is_default DESC,id',[req.params.id]);const [history]=await db.execute('SELECT old_status AS oldStatus,new_status AS newStatus,reason,created_at AS createdAt FROM account_status_history WHERE user_id=? ORDER BY created_at DESC LIMIT 20',[req.params.id]);res.json({user,addresses,statusHistory:history});}catch(e){next(e);}});
@@ -91,6 +91,17 @@ router.patch('/withdrawals/:id/review', async (req, res, next) => {
       }
     }
     await c.commit();
+    const withdrawAmt = Number(item.amount || 0).toLocaleString('vi-VN');
+    await createNotification({
+      userId: item.user_id,
+      type: status === 'approved' ? 'success' : 'wallet',
+      title: status === 'approved'
+        ? `Rút tiền thành công ${withdrawAmt} đ`
+        : `Từ chối rút tiền — Hoàn ${withdrawAmt} đ`,
+      body: status === 'approved'
+        ? `Yêu cầu rút tiền về ${item.bank_name} (${item.account_number}) đã được duyệt thành công.`
+        : `Yêu cầu rút tiền bị từ chối (${note || 'không đạt điều kiện'}). Số tiền đã được hoàn lại vào ví.`,
+    });
     return res.json({
       message: status === 'approved'
         ? 'Đã duyệt yêu cầu rút tiền.'

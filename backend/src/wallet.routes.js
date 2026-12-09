@@ -6,6 +6,7 @@ const { requireAuth } = require('./middleware/require-auth');
 const db = require('./db');
 const { ensureWithdrawalTables } = require('./services/withdrawals');
 const { getCoinSummary, redeemCoinsToWallet } = require('./services/coins');
+const { createNotification } = require('./services/notifications');
 
 // ══════════════════════════════════════════════════════════════════════════════
 // VNPAY CONFIG
@@ -331,6 +332,12 @@ async function creditPendingDepositTxn(txnRef, providerLabel, rawResponse = null
       [wtResult.insertId, rawResponse ? JSON.stringify(rawResponse) : null, txn.id]
     );
     await conn.commit();
+    await createNotification({
+      userId: txn.user_id,
+      type: 'wallet',
+      title: `Nạp thành công ${Number(amount).toLocaleString('vi-VN')} đ`,
+      body: `Số dư ví hiện tại: ${Number(balanceAfter).toLocaleString('vi-VN')} đ.`,
+    });
     return {
       credited: true,
       amount,
@@ -760,6 +767,12 @@ router.post('/withdrawals', requireAuth, async (req, res, next) => {
       ],
     );
     await c.commit();
+    await createNotification({
+      userId: req.auth.sub,
+      type: 'wallet',
+      title: `Trừ ${Number(amount).toLocaleString('vi-VN')} đ — Yêu cầu rút tiền`,
+      body: `Rút về ${bank.bank_name} (${bank.account_number}). Số dư còn lại: ${Number(balanceAfter).toLocaleString('vi-VN')} đ.`,
+    });
     return res.status(201).json({
       id: reqResult.insertId,
       balance: balanceAfter,

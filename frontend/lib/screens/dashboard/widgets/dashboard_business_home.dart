@@ -25,6 +25,7 @@ class _BusinessHomeState extends State<_BusinessHome> {
   double _shopCommissionPercent = 15;
   Map<String, dynamic> _orderSummary = const {};
   int _activeTab = 0; // 0 = Thực đơn, 1 = Đơn đặt món
+  int _visibleOrdersCount = 5;
 
   static const _categoryLabels = <String, String>{
     'food': 'Đồ ăn',
@@ -843,8 +844,39 @@ class _BusinessHomeState extends State<_BusinessHome> {
                   ],
                 ),
               )
-            else
-              ..._orders.map((ord) => _buildBizOrderCard(biz, ord)),
+            else ...[
+              ..._orders
+                  .take(_visibleOrdersCount)
+                  .map((ord) => _buildBizOrderCard(biz, ord)),
+              if (_orders.length > _visibleOrdersCount ||
+                  _visibleOrdersCount > 5)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (_orders.length > _visibleOrdersCount)
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              setState(() => _visibleOrdersCount += 5),
+                          icon: const Icon(Icons.expand_more_rounded, size: 18),
+                          label: Text(
+                              'Xem thêm (còn ${_orders.length - _visibleOrdersCount} đơn)'),
+                        ),
+                      if (_orders.length > _visibleOrdersCount &&
+                          _visibleOrdersCount > 5)
+                        const SizedBox(width: 8),
+                      if (_visibleOrdersCount > 5)
+                        TextButton.icon(
+                          onPressed: () =>
+                              setState(() => _visibleOrdersCount = 5),
+                          icon: const Icon(Icons.expand_less_rounded, size: 18),
+                          label: const Text('Thu gọn'),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
           ] else ...[
           // ── Product List ──
           Row(

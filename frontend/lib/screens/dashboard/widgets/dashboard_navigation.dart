@@ -263,14 +263,9 @@ class _TopBar extends StatelessWidget {
           const Spacer(),
           const ThemeToggleButton(),
           const SizedBox(width: 8),
-          // Notification dot
-          Container(
-            width: 36,
-            height: 36,
-            decoration: AppDeco.iconBox(AppColors.surfaceElevated, radius: 10),
-            child: Icon(Icons.notifications_none_rounded,
-                color: AppColors.textSecondary, size: 18),
-          ),
+          const SupportChatButton(),
+          const SizedBox(width: 8),
+          const NotificationBellButton(),
           const SizedBox(width: 10),
           InkWell(
             borderRadius: BorderRadius.circular(22),
@@ -539,6 +534,10 @@ class _CompactShipperHeader extends StatelessWidget {
                     const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
             ),
+            const SupportChatButton(),
+            const SizedBox(width: 6),
+            const NotificationBellButton(),
+            const SizedBox(width: 6),
             const Padding(
               padding: EdgeInsets.only(right: 6),
               child: ThemeToggleButton(compact: true),

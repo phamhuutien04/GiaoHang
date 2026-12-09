@@ -52,7 +52,6 @@ export const reportNav = [
   { id: 'payments', label: 'Thanh toán', icon: 'bi-credit-card' },
   { id: 'wallets', label: 'Ví điện tử', icon: 'bi-wallet2' },
   { id: 'transactions', label: 'Giao dịch ví', icon: 'bi-arrow-left-right' },
-  { id: 'vnpay', label: 'Giao dịch VNPay', icon: 'bi-bank' },
   { id: 'reviews', label: 'Đánh giá', icon: 'bi-star' },
 ];
 

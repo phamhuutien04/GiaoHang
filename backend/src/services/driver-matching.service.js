@@ -1,5 +1,6 @@
 const db = require('../db');
 const { geocodeAddress } = require('./geocode');
+const { createNotification } = require('./notifications');
 
 const haversineKm = (lat1, lon1, lat2, lon2) => {
   const rad = value => Number(value) * Math.PI / 180;
@@ -41,7 +42,7 @@ async function proposeNearestDriver(orderId) {
          SELECT 1 FROM orders busy
          WHERE busy.assigned_driver_user_id=dp.user_id
            AND COALESCE(busy.current_status,'') IN
-             ('driver_proposed','driver_assigned','driver_accepted','pickup_in_progress','picked_up','delivery_in_progress')
+             ('driver_proposed','driver_assigned','driver_accepted','pickup_in_progress','picked_up','delivery_in_progress','return_in_progress')
        )
        AND NOT EXISTS (
          SELECT 1 FROM driver_assignment_history skipped
@@ -102,6 +103,14 @@ async function proposeNearestDriver(orderId) {
      VALUES(?,'searching_driver','driver_proposed',?,'system','Đã tìm thấy tài xế gần nhất',?)`,
     [orderId, driver.user_id, assignmentData]
   );
+  await createNotification({
+    userId: driver.user_id,
+    role: 'driver',
+    type: 'order',
+    title: 'Có đơn mới gần bạn',
+    body: `Cách bạn ${Number(driver.distanceKm).toFixed(1)} km (ước tính ${etaMinutes} phút đến điểm lấy). Mở Tổng quan để nhận đơn.`,
+    orderId,
+  });
   return { ...driver, distanceKm: Number(driver.distanceKm.toFixed(2)), etaMinutes };
 }
 

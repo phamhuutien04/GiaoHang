@@ -22,6 +22,8 @@ const Map<String, String> orderStatusLabels = {
   'delivery_in_progress': 'Đang giao hàng',
   'delivered': 'Đã giao',
   'delivery_failed': 'Giao thất bại',
+  'return_in_progress': 'Đang hoàn trả hàng',
+  'returned': 'Đã trả hàng',
   'cancelled': 'Đã hủy',
 };
 
@@ -46,8 +48,9 @@ Color orderStatusColor(String status) => switch (status) {
       'driver_proposed' || 'driver_assigned' || 'driver_accepted' => AppColors.info,
       'pickup_in_progress' || 'picked_up' => const Color(0xFF7B2FFF),
       'delivery_in_progress' => AppColors.accent,
+      'return_in_progress' => AppColors.warning,
       'delivered' => AppColors.success,
-      'delivery_failed' => AppColors.error,
+      'delivery_failed' || 'returned' => AppColors.error,
       'cancelled' => AppColors.textMuted,
       _ => AppColors.info,
     };
@@ -1184,6 +1187,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                                   current.pickupProofImage,
                                               deliveryProofPath:
                                                   current.deliveryProofImage,
+                                              deliveryFailed:
+                                                  current.currentStatus ==
+                                                          'delivery_failed' ||
+                                                      current.currentStatus ==
+                                                          'failed',
                                             ),
                                           ],
                                         ),
@@ -1322,6 +1330,9 @@ List<StatusTransition> _compactTransitions(List<StatusTransition> raw) {
         'driver_accepted' => 'accepted',
         'picked_up' || 'delivery_in_progress' => 'delivering',
         'delivered' => 'delivered',
+        'return_in_progress' => 'returning',
+        'returned' => 'returned',
+        'delivery_failed' || 'failed' => 'failed',
         'cancelled' => 'cancelled',
         _ => null,
       };
@@ -1366,6 +1377,21 @@ class _TransitionTile extends StatelessWidget {
             isRide ? 'Hoàn tất chuyến xe' : 'Đã giao hàng',
             Icons.check_circle_rounded,
             AppColors.success,
+          ),
+        'delivery_failed' || 'failed' => (
+            'Giao thất bại',
+            Icons.error_rounded,
+            AppColors.error,
+          ),
+        'return_in_progress' => (
+            'Đang quay về trả hàng',
+            Icons.assignment_return_rounded,
+            AppColors.warning,
+          ),
+        'returned' => (
+            'Đã trả hàng về người gửi',
+            Icons.assignment_turned_in_rounded,
+            AppColors.error,
           ),
         'cancelled' => (
             isRide ? 'Đã hủy chuyến' : 'Đã hủy đơn',

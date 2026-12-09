@@ -18,6 +18,8 @@ Future<ProofPhotoResult?> showProofPhotoDialog(
   required bool isPickup,
   bool isFood = false,
   bool isBombReport = false,
+  bool isMissedCallReturn = false,
+  bool isReturnComplete = false,
   String? orderCode,
   String? driverName,
   String? address,
@@ -31,6 +33,8 @@ Future<ProofPhotoResult?> showProofPhotoDialog(
       isPickup: isPickup,
       isFood: isFood,
       isBombReport: isBombReport,
+      isMissedCallReturn: isMissedCallReturn,
+      isReturnComplete: isReturnComplete,
       orderCode: orderCode,
       driverName: driverName,
       address: address,
@@ -45,6 +49,8 @@ class _ProofPhotoDialog extends StatefulWidget {
     required this.isPickup,
     this.isFood = false,
     this.isBombReport = false,
+    this.isMissedCallReturn = false,
+    this.isReturnComplete = false,
     this.orderCode,
     this.driverName,
     this.address,
@@ -55,6 +61,8 @@ class _ProofPhotoDialog extends StatefulWidget {
   final bool isPickup;
   final bool isFood;
   final bool isBombReport;
+  final bool isMissedCallReturn;
+  final bool isReturnComplete;
   final String? orderCode;
   final String? driverName;
   final String? address;
@@ -124,18 +132,26 @@ class _ProofPhotoDialogState extends State<_ProofPhotoDialog> {
       );
 
       final now = DateTime.now();
-      final accent = widget.isBombReport
+      final accent = (widget.isBombReport || widget.isMissedCallReturn)
           ? const Color(0xFFFF5252)
-          : (widget.isPickup
-              ? const Color(0xFF00D4FF)
-              : const Color(0xFF10E89A));
+          : (widget.isReturnComplete
+              ? const Color(0xFFFFB020)
+              : (widget.isPickup
+                  ? const Color(0xFF00D4FF)
+                  : const Color(0xFF10E89A)));
       final stageTitle = widget.isBombReport
           ? 'MINH CHỨNG BOM ĐƠN (3 CUỘC GỌI / 10P)'
-          : (widget.isPickup
-              ? (widget.isFood ? 'MINH CHỨNG LẤY MÓN' : 'MINH CHỨNG LẤY HÀNG')
-              : (widget.isFood
-                  ? 'MINH CHỨNG GIAO MÓN'
-                  : 'MINH CHỨNG GIAO HÀNG'));
+          : (widget.isMissedCallReturn
+              ? 'MINH CHỨNG 3 CUỘC GỌI NHỠ / 10P'
+              : (widget.isReturnComplete
+                  ? 'MINH CHỨNG TRẢ HÀNG'
+                  : (widget.isPickup
+                      ? (widget.isFood
+                          ? 'MINH CHỨNG LẤY MÓN'
+                          : 'MINH CHỨNG LẤY HÀNG')
+                      : (widget.isFood
+                          ? 'MINH CHỨNG GIAO MÓN'
+                          : 'MINH CHỨNG GIAO HÀNG'))));
       final codeText = (widget.orderCode ?? '').trim();
       final headerLine =
           codeText.isNotEmpty ? '$stageTitle  •  $codeText' : stageTitle;
@@ -373,29 +389,43 @@ class _ProofPhotoDialogState extends State<_ProofPhotoDialog> {
   Widget build(BuildContext context) {
     final title = widget.isBombReport
         ? 'Báo khách bom đơn đồ ăn'
-        : (widget.isPickup
-            ? (widget.isFood
-                ? 'Chụp minh chứng lấy món'
-                : 'Chụp minh chứng lấy hàng')
-            : (widget.isFood
-                ? 'Chụp minh chứng giao món'
-                : 'Chụp minh chứng giao hàng'));
+        : (widget.isMissedCallReturn
+            ? 'Minh chứng 3 cuộc gọi nhỡ (10 phút)'
+            : (widget.isReturnComplete
+                ? 'Chụp minh chứng trả hàng'
+                : (widget.isPickup
+                    ? (widget.isFood
+                        ? 'Chụp minh chứng lấy món'
+                        : 'Chụp minh chứng lấy hàng')
+                    : (widget.isFood
+                        ? 'Chụp minh chứng giao món'
+                        : 'Chụp minh chứng giao hàng'))));
     final subtitle = widget.isBombReport
         ? 'Tải ảnh chụp nhật ký gọi khách 3 lần trong vòng 10 phút. Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và vị trí.'
-        : (widget.isPickup
-            ? (widget.isFood
-                ? 'Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và địa chỉ quán.'
-                : 'Ảnh sẽ tự động đóng dấu tên tài xế, ngày giờ và vị trí lấy hàng.')
-            : (widget.isFood
-                ? 'Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và vị trí giao món.'
-                : 'Ảnh sẽ tự động đóng dấu tên tài xế, ngày giờ và vị trí giao hàng.'));
+        : (widget.isMissedCallReturn
+            ? 'Tải ảnh chụp nhật ký gọi người nhận 3 lần trong 10 phút. Ảnh sẽ tự đóng dấu thông tin, sau đó quay về điểm lấy ban đầu để trả hàng.'
+            : (widget.isReturnComplete
+                ? 'Chụp ảnh bàn giao trả hàng lại cho người gửi. Ảnh sẽ tự đóng dấu thông tin và hệ thống cộng tiền vào ví sau khi xác nhận.'
+                : (widget.isPickup
+                    ? (widget.isFood
+                        ? 'Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và địa chỉ quán.'
+                        : 'Ảnh sẽ tự động đóng dấu tên tài xế, ngày giờ và vị trí lấy hàng.')
+                    : (widget.isFood
+                        ? 'Ảnh sẽ tự động đóng dấu tên shipper, ngày giờ và vị trí giao món.'
+                        : 'Ảnh sẽ tự động đóng dấu tên tài xế, ngày giờ và vị trí giao hàng.'))));
     final confirmLabel = widget.isBombReport
         ? 'Xác nhận báo bom đơn'
-        : (widget.isPickup
-            ? (widget.isFood ? 'Xác nhận đã lấy món' : 'Xác nhận đã lấy hàng')
-            : (widget.isFood
-                ? 'Xác nhận giao món thành công'
-                : 'Xác nhận giao thành công'));
+        : (widget.isMissedCallReturn
+            ? 'Xác nhận & Quay về trả hàng'
+            : (widget.isReturnComplete
+                ? 'Xác nhận đã trả hàng'
+                : (widget.isPickup
+                    ? (widget.isFood
+                        ? 'Xác nhận đã lấy món'
+                        : 'Xác nhận đã lấy hàng')
+                    : (widget.isFood
+                        ? 'Xác nhận giao món thành công'
+                        : 'Xác nhận giao thành công'))));
 
     return AlertDialog(
       backgroundColor: AppColors.surfaceCard,
@@ -568,10 +598,12 @@ class ProofImagePreviewRow extends StatelessWidget {
     super.key,
     this.pickupProofPath,
     this.deliveryProofPath,
+    this.deliveryFailed = false,
   });
 
   final String? pickupProofPath;
   final String? deliveryProofPath;
+  final bool deliveryFailed;
 
   void _openFullImage(BuildContext context, String label, String url) {
     showDialog<void>(
@@ -697,7 +729,12 @@ class ProofImagePreviewRow extends StatelessWidget {
         if (pickupUrl != null && deliveryUrl != null)
           const SizedBox(width: 10),
         if (deliveryUrl != null)
-          _tile(context, 'Minh chứng giao hàng', deliveryUrl, AppColors.success),
+          _tile(
+            context,
+            deliveryFailed ? 'Minh chứng giao thất bại' : 'Minh chứng giao hàng',
+            deliveryUrl,
+            deliveryFailed ? AppColors.error : AppColors.success,
+          ),
       ],
     );
   }

@@ -1,4 +1,4 @@
-const express=require('express');const fs=require('fs');const path=require('path');const crypto=require('crypto');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const DriverMatchingService=require('./services/driver-matching.service');const {geocodeAddress}=require('./services/geocode');const {ensureWithdrawalTables}=require('./services/withdrawals');const {getPricingSettings}=require('./services/system-settings');const {awardCoinsForOrder}=require('./services/coins');const router=express.Router();const types=['motorbike','car','van','truck','other'];router.use(requireAuth);
+const express=require('express');const fs=require('fs');const path=require('path');const crypto=require('crypto');const db=require('./db');const {requireAuth}=require('./middleware/require-auth');const DriverMatchingService=require('./services/driver-matching.service');const {geocodeAddress}=require('./services/geocode');const {ensureWithdrawalTables}=require('./services/withdrawals');const {getPricingSettings}=require('./services/system-settings');const {awardCoinsForOrder}=require('./services/coins');const {createNotification,notifyBusinessOwner}=require('./services/notifications');const router=express.Router();const types=['motorbike','car','van','truck','other'];router.use(requireAuth);
 const driverNetEarning = (fee, commissionPercent = 20) => Math.max(0, Math.round(Number(fee || 0) * (1 - Number(commissionPercent) / 100)));
 const isRideOrder = desc => {
   const text = String(desc || '').trim().toLocaleLowerCase('vi');
@@ -45,6 +45,7 @@ function ensureProofColumns() {
       const additions = [
         ['pickup_proof_image', 'VARCHAR(255) NULL'],
         ['delivery_proof_image', 'VARCHAR(255) NULL'],
+        ['return_proof_image', 'VARCHAR(255) NULL'],
         ['food_subtotal', 'DECIMAL(12,2) NOT NULL DEFAULT 0.00'],
         ['payment_method', "VARCHAR(20) NOT NULL DEFAULT 'cod'"],
         ['payment_status', "VARCHAR(20) NOT NULL DEFAULT 'unpaid'"],
@@ -119,7 +120,7 @@ router.get('/offers', async (req, res, next) => {
     const [[busyOrder]] = await db.execute(
       `SELECT id FROM orders
        WHERE assigned_driver_user_id = ?
-         AND COALESCE(current_status, '') IN ('driver_accepted', 'pickup_in_progress', 'picked_up', 'delivery_in_progress')
+         AND COALESCE(current_status, '') IN ('driver_accepted', 'pickup_in_progress', 'picked_up', 'delivery_in_progress', 'return_in_progress')
        LIMIT 1`,
       [req.auth.sub],
     );
@@ -280,7 +281,7 @@ router.post('/offers/:orderId/accept', async (req, res, next) => {
     const [[busyOrder]] = await db.execute(
       `SELECT id FROM orders
        WHERE assigned_driver_user_id = ?
-         AND COALESCE(current_status, '') IN ('driver_accepted', 'pickup_in_progress', 'picked_up', 'delivery_in_progress')
+         AND COALESCE(current_status, '') IN ('driver_accepted', 'pickup_in_progress', 'picked_up', 'delivery_in_progress', 'return_in_progress')
        LIMIT 1`,
       [req.auth.sub],
     );
@@ -305,6 +306,28 @@ router.post('/offers/:orderId/accept', async (req, res, next) => {
         "INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,'driver_proposed','driver_accepted',?,'driver','Tài xế đã nhận đơn')",
         [req.params.orderId, req.auth.sub],
       );
+      const [[acceptedOrd]] = await db.execute(
+        'SELECT id, order_code AS orderCode, customer_user_id AS customerUserId, business_id AS businessId FROM orders WHERE id=? LIMIT 1',
+        [req.params.orderId],
+      );
+      if (acceptedOrd) {
+        await createNotification({
+          userId: acceptedOrd.customerUserId,
+          role: 'customer',
+          type: 'order',
+          title: `Tài xế đã nhận đơn ${acceptedOrd.orderCode || '#' + acceptedOrd.id}`,
+          body: 'Tài xế đang di chuyển đến điểm lấy. Bạn có thể theo dõi hành trình trong mục Đơn hàng.',
+          orderId: acceptedOrd.id,
+        });
+        if (acceptedOrd.businessId) {
+          await notifyBusinessOwner(acceptedOrd.businessId, {
+            type: 'order',
+            title: `Shipper đã nhận đơn ${acceptedOrd.orderCode || '#' + acceptedOrd.id}`,
+            body: 'Shipper đang trên đường đến quán lấy món. Vui lòng chuẩn bị món sẵn sàng.',
+            orderId: acceptedOrd.id,
+          });
+        }
+      }
       return res.json({ message: 'Đã nhận đơn thành công.' });
     }
     const [claimed] = await db.execute(
@@ -330,6 +353,28 @@ router.post('/offers/:orderId/accept', async (req, res, next) => {
       "INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,'searching_driver','driver_accepted',?,'driver','Tài xế đã nhận đơn')",
       [req.params.orderId, req.auth.sub],
     );
+    const [[claimedOrd]] = await db.execute(
+      'SELECT id, order_code AS orderCode, customer_user_id AS customerUserId, business_id AS businessId FROM orders WHERE id=? LIMIT 1',
+      [req.params.orderId],
+    );
+    if (claimedOrd) {
+      await createNotification({
+        userId: claimedOrd.customerUserId,
+        role: 'customer',
+        type: 'order',
+        title: `Tài xế đã nhận đơn ${claimedOrd.orderCode || '#' + claimedOrd.id}`,
+        body: 'Tài xế đang di chuyển đến điểm lấy. Bạn có thể theo dõi hành trình trong mục Đơn hàng.',
+        orderId: claimedOrd.id,
+      });
+      if (claimedOrd.businessId) {
+        await notifyBusinessOwner(claimedOrd.businessId, {
+          type: 'order',
+          title: `Shipper đã nhận đơn ${claimedOrd.orderCode || '#' + claimedOrd.id}`,
+          body: 'Shipper đang trên đường đến quán lấy món. Vui lòng chuẩn bị món sẵn sàng.',
+          orderId: claimedOrd.id,
+        });
+      }
+    }
     return res.json({ message: 'Đã nhận đơn thành công.' });
   } catch (e) {
     next(e);
@@ -345,12 +390,14 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
     pickup_in_progress: 'picked_up',
     picked_up: 'delivery_in_progress',
     delivery_in_progress: 'delivered',
+    return_in_progress: 'returned',
   };
   const labels = {
     pickup_in_progress: 'Tài xế đã đến điểm lấy',
     picked_up: 'Tài xế đã chụp minh chứng và nhận hàng',
     delivery_in_progress: 'Bắt đầu giao hàng',
     delivered: 'Đã chụp minh chứng và giao hàng thành công',
+    returned: 'Đã chụp minh chứng và trả hàng về người gửi',
   };
   let c;
   try {
@@ -392,7 +439,7 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
     const stepLabel = isRide
       ? rideLabels[nextStatus]
       : (isFood ? foodLabels[nextStatus] : labels[nextStatus]);
-    if (!isRide && (nextStatus === 'picked_up' || nextStatus === 'delivered')) {
+    if (!isRide && (nextStatus === 'picked_up' || nextStatus === 'delivered' || nextStatus === 'returned')) {
       const rawImage = req.body?.proofImageBase64;
       if (typeof rawImage !== 'string' || !rawImage.trim()) {
         await c.rollback();
@@ -401,13 +448,18 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
             ? (isFood
                 ? 'Vui lòng chụp ảnh minh chứng trước khi xác nhận đã lấy món tại quán.'
                 : 'Vui lòng chụp ảnh minh chứng trước khi xác nhận đã lấy hàng.')
-            : (isFood
-                ? 'Vui lòng chụp ảnh minh chứng trước khi xác nhận giao đồ ăn thành công.'
-                : 'Vui lòng chụp ảnh minh chứng trước khi xác nhận giao thành công.'),
+            : (nextStatus === 'returned'
+                ? 'Vui lòng chụp ảnh minh chứng trả hàng về người gửi.'
+                : (isFood
+                    ? 'Vui lòng chụp ảnh minh chứng trước khi xác nhận giao đồ ăn thành công.'
+                    : 'Vui lòng chụp ảnh minh chứng trước khi xác nhận giao thành công.')),
         });
       }
       try {
-        proofUrl = saveProofImage(order.id, nextStatus === 'picked_up' ? 'pickup' : 'delivery', rawImage);
+        const stage = nextStatus === 'picked_up'
+          ? 'pickup'
+          : (nextStatus === 'returned' ? 'return' : 'delivery');
+        proofUrl = saveProofImage(order.id, stage, rawImage);
       } catch (imgErr) {
         await c.rollback();
         return res.status(400).json({ message: imgErr.message });
@@ -419,7 +471,9 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
         ? 'in_transit'
         : nextStatus === 'delivered'
           ? 'delivered'
-          : 'assigned';
+          : nextStatus === 'returned'
+            ? 'failed'
+            : 'assigned';
     if (nextStatus === 'picked_up') {
       await c.execute(
         'UPDATE orders SET current_status=?, status=?, pickup_proof_image=? WHERE id=?',
@@ -428,6 +482,11 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
     } else if (nextStatus === 'delivered') {
       await c.execute(
         'UPDATE orders SET current_status=?, status=?, delivered_at=NOW(), delivery_proof_image=? WHERE id=?',
+        [nextStatus, legacyStatus, proofUrl, order.id],
+      );
+    } else if (nextStatus === 'returned') {
+      await c.execute(
+        'UPDATE orders SET current_status=?, status=?, delivered_at=NOW(), return_proof_image=? WHERE id=?',
         [nextStatus, legacyStatus, proofUrl, order.id],
       );
     } else {
@@ -442,7 +501,7 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
       [order.id, order.current_status, nextStatus, req.auth.sub, 'driver', reasonText],
     );
     let creditedEarning = null;
-    if (nextStatus === 'delivered') {
+    if (nextStatus === 'delivered' || nextStatus === 'returned') {
       await c.execute(
         'UPDATE driver_assignments SET completed_at=NOW(), is_current=0 WHERE order_id=? AND driver_user_id=?',
         [order.id, req.auth.sub],
@@ -461,7 +520,7 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
         : commissionPercent;
       const settlement = computeFoodSettlement(order, shopCommissionPercent);
       const baseEarning = driverNetEarning(order.delivery_fee, effectiveRate);
-      const reimbursedShopPayout = (isFood && settlement.paymentMethod === 'wallet' && settlement.shopPayoutAmount > 0)
+      const reimbursedShopPayout = (nextStatus === 'delivered' && isFood && settlement.paymentMethod === 'wallet' && settlement.shopPayoutAmount > 0)
         ? settlement.shopPayoutAmount
         : 0;
       creditedEarning = baseEarning + reimbursedShopPayout;
@@ -492,36 +551,80 @@ router.post('/orders/:orderId/status', async (req, res, next) => {
                 creditedEarning,
                 balanceBefore,
                 balanceAfter,
-                isRide
-                  ? `Thu nhập chuyến xe ${order.orderCode || '#' + order.id}`
-                  : (isFood
-                      ? (reimbursedShopPayout > 0
-                          ? `Thu nhập giao đồ ăn ${order.orderCode || '#' + order.id} (+ hoàn ứng quán ${reimbursedShopPayout.toLocaleString('vi-VN')} đ)`
-                          : `Thu nhập giao đồ ăn ${order.orderCode || '#' + order.id}`)
-                      : `Thu nhập giao đơn ${order.orderCode || '#' + order.id}`),
+                nextStatus === 'returned'
+                  ? `Thu nhập giao & hoàn trả đơn ${order.orderCode || '#' + order.id}`
+                  : (isRide
+                      ? `Thu nhập chuyến xe ${order.orderCode || '#' + order.id}`
+                      : (isFood
+                          ? (reimbursedShopPayout > 0
+                              ? `Thu nhập giao đồ ăn ${order.orderCode || '#' + order.id} (+ hoàn ứng quán ${reimbursedShopPayout.toLocaleString('vi-VN')} đ)`
+                              : `Thu nhập giao đồ ăn ${order.orderCode || '#' + order.id}`)
+                          : `Thu nhập giao đơn ${order.orderCode || '#' + order.id}`)),
                 order.id,
               ],
             );
           }
         }
       }
-      // Hoàn xu cho khách hàng (10.000đ = 1 xu)
-      await awardCoinsForOrder(c, {
-        customerUserId: order.customer_user_id,
-        orderId: order.id,
-        orderCode: order.orderCode,
-        totalAmount: Number(order.total_price || order.delivery_fee || 0),
-      });
+      // Hoàn xu cho khách hàng khi giao thành công (không hoàn xu nếu hoàn trả)
+      if (nextStatus === 'delivered') {
+        await awardCoinsForOrder(c, {
+          customerUserId: order.customer_user_id,
+          orderId: order.id,
+          orderCode: order.orderCode,
+          totalAmount: Number(order.total_price || order.delivery_fee || 0),
+        });
+      }
     }
     await c.commit();
+    if (nextStatus === 'picked_up' || nextStatus === 'delivery_in_progress' || nextStatus === 'delivered' || nextStatus === 'returned') {
+      const codeStr = order.orderCode || `#${order.id}`;
+      const custType = nextStatus === 'delivered' ? 'success' : (nextStatus === 'returned' ? 'warning' : 'order');
+      await createNotification({
+        userId: order.customer_user_id,
+        role: 'customer',
+        type: custType,
+        title: `${stepLabel} (${codeStr})`,
+        body: nextStatus === 'delivered'
+          ? 'Đơn của bạn đã hoàn tất. Bạn có thể đánh giá tài xế trong chi tiết đơn.'
+          : (nextStatus === 'returned'
+              ? 'Shipper đã hoàn trả hàng về địa chỉ người gửi có kèm ảnh minh chứng.'
+              : 'Theo dõi hành trình trực tiếp trong mục Đơn hàng.'),
+        orderId: order.id,
+      });
+      if (order.businessId && (nextStatus === 'picked_up' || nextStatus === 'delivered')) {
+        await notifyBusinessOwner(order.businessId, {
+          type: nextStatus === 'delivered' ? 'success' : 'order',
+          title: `${stepLabel} (${codeStr})`,
+          body: nextStatus === 'delivered'
+            ? 'Đơn đồ ăn đã được giao thành công đến khách hàng.'
+            : 'Shipper đã lấy món tại quán và chuẩn bị giao cho khách.',
+          orderId: order.id,
+        });
+      }
+      if ((nextStatus === 'delivered' || nextStatus === 'returned') && creditedEarning != null && creditedEarning > 0) {
+        await createNotification({
+          userId: req.auth.sub,
+          role: 'driver',
+          type: 'wallet',
+          title: `Cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví`,
+          body: nextStatus === 'returned'
+            ? `Thu nhập hoàn trả đơn ${codeStr} đã được cộng vào ví của bạn.`
+            : `Thu nhập chuyến ${codeStr} đã được cộng vào ví của bạn.`,
+          orderId: order.id,
+        });
+      }
+    }
     return res.json({
-      message: nextStatus === 'delivered' && creditedEarning != null
-        ? (isRide
-            ? `Hoàn tất chuyến xe! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`
-            : (isFood
-                ? `Giao đồ ăn thành công! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`
-                : `Giao hàng thành công! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`))
-        : stepLabel,
+      message: nextStatus === 'returned' && creditedEarning != null
+        ? `Đã trả hàng về người gửi! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`
+        : (nextStatus === 'delivered' && creditedEarning != null
+            ? (isRide
+                ? `Hoàn tất chuyến xe! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`
+                : (isFood
+                    ? `Giao đồ ăn thành công! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`
+                    : `Giao hàng thành công! Đã cộng ${creditedEarning.toLocaleString('vi-VN')} đ vào ví.`))
+            : stepLabel),
       currentStatus: nextStatus,
       proofImage: proofUrl,
       earning: creditedEarning,
@@ -651,6 +754,35 @@ router.post('/orders/:orderId/report-bomb', async (req, res, next) => {
       }
     }
     await c.commit();
+    const bombCode = order.orderCode || `#${order.id}`;
+    await createNotification({
+      userId: order.customer_user_id,
+      role: 'customer',
+      type: 'warning',
+      title: `Giao thất bại (${bombCode})`,
+      body: 'Shipper đã gọi 3 lần trong 10 phút nhưng không liên hệ được người nhận.',
+      orderId: order.id,
+    });
+    if (order.businessId) {
+      await notifyBusinessOwner(order.businessId, {
+        type: 'warning',
+        title: `Khách bom đơn ${bombCode}`,
+        body: 'Shipper không liên hệ được khách sau 3 cuộc gọi trong 10 phút.',
+        orderId: order.id,
+      });
+    }
+    await createNotification({
+      userId: req.auth.sub,
+      role: 'driver',
+      type: willCompensate ? 'wallet' : 'warning',
+      title: willCompensate
+        ? `Hoàn ${refundedAmount.toLocaleString('vi-VN')} đ đơn bom ${bombCode}`
+        : `Đã ghi nhận bom đơn ${bombCode}`,
+      body: willCompensate
+        ? 'Tiền ứng trả quán đã được hoàn vào ví (hạn mức 1 đơn/ngày).'
+        : 'Đơn đã ghi nhận bom nhưng đã hết hạn mức hoàn tiền 1 đơn/ngày.',
+      orderId: order.id,
+    });
     const message = willCompensate
       ? `Đã ghi nhận bom đơn và hoàn ${refundedAmount.toLocaleString('vi-VN')} đ vào ví.`
       : (alreadyCompensatedToday
@@ -661,6 +793,81 @@ router.post('/orders/:orderId/report-bomb', async (req, res, next) => {
       currentStatus: 'delivery_failed',
       compensated: willCompensate,
       refundedAmount,
+      proofImage: proofUrl,
+    });
+  } catch (e) {
+    if (c) await c.rollback();
+    return next(e);
+  } finally {
+    if (c) c.release();
+  }
+});
+router.post('/orders/:orderId/start-return', async (req, res, next) => {
+  if (req.auth.role !== 'driver') {
+    return res.status(403).json({ message: 'Chức năng này dành cho tài xế.' });
+  }
+  const rawImage = req.body?.proofImageBase64;
+  if (typeof rawImage !== 'string' || !rawImage.trim()) {
+    return res.status(400).json({
+      message: 'Vui lòng tải ảnh minh chứng 3 cuộc gọi nhỡ trong vòng 10 phút.',
+    });
+  }
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
+  let c;
+  try {
+    await ensureProofColumns();
+    c = await db.getConnection();
+    await c.beginTransaction();
+    const [[order]] = await c.execute(
+      `SELECT id, order_code AS orderCode, business_id AS businessId, customer_user_id, current_status,
+              package_description AS packageDescription
+       FROM orders WHERE id=? AND assigned_driver_user_id=? FOR UPDATE`,
+      [req.params.orderId, req.auth.sub],
+    );
+    if (!order) {
+      await c.rollback();
+      return res.status(404).json({ message: 'Không tìm thấy đơn của bạn.' });
+    }
+    const isRide = isRideOrder(order.packageDescription);
+    const isFood = !isRide && isFoodOrder(order.packageDescription, order.businessId);
+    if (isRide || isFood) {
+      await c.rollback();
+      return res.status(400).json({ message: 'Tính năng hoàn trả hàng chỉ áp dụng cho đơn giao hàng.' });
+    }
+    if (order.current_status !== 'delivery_in_progress') {
+      await c.rollback();
+      return res.status(409).json({ message: 'Chỉ có thể hoàn trả khi đang giao hàng.' });
+    }
+    let proofUrl = null;
+    try {
+      proofUrl = saveProofImage(order.id, 'missed-call', rawImage);
+    } catch (imgErr) {
+      await c.rollback();
+      return res.status(400).json({ message: imgErr.message });
+    }
+    await c.execute(
+      "UPDATE orders SET current_status='return_in_progress', status='in_transit', delivery_proof_image=? WHERE id=?",
+      [proofUrl, order.id],
+    );
+    const reasonText = note
+      ? `Người nhận không lấy hàng (3 cuộc gọi nhỡ/10p) - Quay về trả hàng (${note})`
+      : 'Người nhận không lấy hàng (3 cuộc gọi nhỡ trong 10 phút) - Đang quay về trả hàng';
+    await c.execute(
+      "INSERT INTO order_status_transitions(order_id,from_status,to_status,changed_by,changed_by_role,reason) VALUES(?,?,'return_in_progress',?,'driver',?)",
+      [order.id, order.current_status, req.auth.sub, reasonText],
+    );
+    await c.commit();
+    await createNotification({
+      userId: order.customer_user_id,
+      role: 'customer',
+      type: 'warning',
+      title: `Đang hoàn trả đơn ${order.orderCode || '#' + order.id}`,
+      body: 'Người nhận không nghe máy (3 cuộc gọi nhỡ/10p). Shipper đang quay về trả hàng cho người gửi.',
+      orderId: order.id,
+    });
+    return res.json({
+      message: 'Đã ghi nhận người nhận không lấy hàng. Vui lòng quay về điểm lấy ban đầu và chụp minh chứng trả hàng để nhận tiền vào ví.',
+      currentStatus: 'return_in_progress',
       proofImage: proofUrl,
     });
   } catch (e) {
@@ -729,7 +936,7 @@ router.get('/activity', async (req, res, next) => {
       ORDER BY o.created_at DESC LIMIT 200`,
       [rideKeepRatio, deliveryKeepRatio, rideKeepRatio, deliveryKeepRatio, req.auth.sub],
     );
-    const activeStatuses = new Set(['driver_accepted', 'pickup_in_progress', 'picked_up', 'delivery_in_progress']);
+    const activeStatuses = new Set(['driver_accepted', 'pickup_in_progress', 'picked_up', 'delivery_in_progress', 'return_in_progress']);
     for (const order of orders) {
       if (!activeStatuses.has(order.currentStatus)) continue;
       if ((order.pickupLatitude == null || order.pickupLongitude == null) && order.pickupAddress) {
@@ -933,6 +1140,13 @@ router.post('/withdrawals', async (req, res, next) => {
       ],
     );
     await c.commit();
+    await createNotification({
+      userId: req.auth.sub,
+      role: 'driver',
+      type: 'wallet',
+      title: `Trừ ${Number(amount).toLocaleString('vi-VN')} đ — Yêu cầu rút tiền`,
+      body: `Rút về ${bank.bank_name} (${bank.account_number}). Số dư còn lại: ${Number(balanceAfter).toLocaleString('vi-VN')} đ.`,
+    });
     return res.status(201).json({
       id: reqResult.insertId,
       balance: balanceAfter,

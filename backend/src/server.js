@@ -14,6 +14,8 @@ const driverRoutes = require('./driver.routes');
 const adminRoutes = require('./admin.routes');
 const serviceRoutes = require('./services.routes');
 const ordersRoutes = require('./orders.routes');
+const notificationsRoutes = require('./notifications.routes');
+const supportRoutes = require('./support.routes');
 const { requireAuth } = require('./middleware/require-auth');
 
 const app = express();
@@ -35,6 +37,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use('/api/driver/orders/:orderId/status', express.json({ limit: '8mb' }));
 app.use('/api/driver/orders/:orderId/report-bomb', express.json({ limit: '8mb' }));
+app.use('/api/driver/orders/:orderId/start-return', express.json({ limit: '8mb' }));
 app.use('/api/businesses/:businessId/products', express.json({ limit: '8mb' }));
 app.use(express.json({ limit: '16kb' }));
 app.use('/api/uploads/proofs', (_req, res, next) => {
@@ -56,6 +59,8 @@ app.use('/api/driver', driverRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/services', serviceRoutes);
 app.use('/api/orders', ordersRoutes);
+app.use('/api/notifications', notificationsRoutes);
+app.use('/api/support', supportRoutes);
 app.get('/api/auth/me', requireAuth, async (req, res, next) => {
   try {
     const [rows] = await db.execute(

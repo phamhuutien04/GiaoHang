@@ -35,6 +35,7 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
   late Future<List<dynamic>> _activity;
   bool _saving = false;
   String _historyFilter = 'all';
+  int _visibleHistoryCount = 4;
 
   String _formatVnd(double amount) {
     final s = amount.toStringAsFixed(0);
@@ -418,8 +419,10 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                     ChoiceChip(
                       label: Text(item.$2),
                       selected: _historyFilter == item.$1,
-                      onSelected: (_) =>
-                          setState(() => _historyFilter = item.$1),
+                      onSelected: (_) => setState(() {
+                        _historyFilter = item.$1;
+                        _visibleHistoryCount = 4;
+                      }),
                     ),
                 ],
               ),
@@ -454,9 +457,12 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                         icon: Icons.history_rounded,
                         text: 'Chưa có chuyến giao phù hợp.');
                   }
+                  final shownTrips = trips.take(_visibleHistoryCount).toList();
+                  final remainingTrips = trips.length - shownTrips.length;
                   return Column(
-                      children: trips.map((raw) {
-                    final trip = raw as Map<String, dynamic>;
+                      children: [
+                    ...shownTrips.map((raw) {
+                    final trip = raw;
                     final isRide = _isRideTrip(trip);
                     final status = trip['currentStatus']?.toString() ??
                         trip['status']?.toString() ??
@@ -469,8 +475,12 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                       'picked_up' => isRide ? 'Đã đón khách' : 'Đã lấy hàng',
                       'delivery_in_progress' =>
                         isRide ? 'Đang chở khách' : 'Đang giao hàng',
+                      'return_in_progress' => 'Đang quay về trả hàng',
+                      'returned' => 'Đã trả hàng',
                       'delivered' =>
                         isRide ? 'Hoàn tất chuyến xe' : 'Giao hàng thành công',
+                      'delivery_failed' || 'failed' => 'Giao thất bại',
+                      'cancelled' => 'Đã hủy',
                       _ => status,
                     };
                     final actionLabel = switch (status) {
@@ -657,7 +667,37 @@ class _DriverOrdersViewState extends State<_DriverOrdersView> {
                         ],
                       ),
                     );
-                  }).toList());
+                  }),
+                    if (remainingTrips > 0 || _visibleHistoryCount > 4)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (remainingTrips > 0)
+                              OutlinedButton.icon(
+                                onPressed: () => setState(
+                                    () => _visibleHistoryCount += 5),
+                                icon: const Icon(Icons.expand_more_rounded,
+                                    size: 18),
+                                label: Text(
+                                    'Xem thêm (còn $remainingTrips chuyến)'),
+                              ),
+                            if (remainingTrips > 0 &&
+                                _visibleHistoryCount > 4)
+                              const SizedBox(width: 8),
+                            if (_visibleHistoryCount > 4)
+                              TextButton.icon(
+                                onPressed: () =>
+                                    setState(() => _visibleHistoryCount = 4),
+                                icon: const Icon(Icons.expand_less_rounded,
+                                    size: 18),
+                                label: const Text('Thu gọn'),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ]);
                 },
               ),
             ],
