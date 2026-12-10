@@ -3,12 +3,14 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../../services/auth_service.dart';
+import '../../services/google_sign_in_helper.dart';
 import 'authenticator_login_screen.dart';
 import 'register_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.initialError});
+  final String? initialError;
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -33,6 +35,11 @@ class _LoginScreenState extends State<LoginScreen>
     );
     _fadeAnim = CurvedAnimation(parent: _animCtrl, curve: Curves.easeOut);
     _animCtrl.forward();
+    if (widget.initialError != null && widget.initialError!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showError(widget.initialError!);
+      });
+    }
   }
 
   @override
@@ -88,6 +95,25 @@ class _LoginScreenState extends State<LoginScreen>
       ]),
       backgroundColor: AppColors.surfaceElevated,
     ));
+  }
+
+  Future<void> _loginWithGoogle() async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      final user = await signInWithGoogle(context, auth: _auth);
+      if (!mounted || user == null) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => DashboardScreen(user: user)),
+        (_) => false,
+      );
+    } on AuthException catch (e) {
+      if (mounted) _showError(e.message);
+    } catch (_) {
+      if (mounted) _showError('Đăng nhập Google thất bại. Vui lòng thử lại.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _forgotPassword() async {
@@ -256,6 +282,35 @@ class _LoginScreenState extends State<LoginScreen>
           ]),
           const SizedBox(height: 16),
 
+          // ── Google Login ───────────────────────
+          OutlinedButton(
+            onPressed: _loading ? null : _loginWithGoogle,
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              side: BorderSide(color: AppColors.textMuted.withValues(alpha: .3)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              backgroundColor: AppColors.surfaceElevated,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.g_mobiledata_rounded,
+                    size: 26, color: Color(0xFFEA4335)),
+                const SizedBox(width: 8),
+                Text(
+                  'Đăng nhập bằng Google',
+                  style: GoogleFonts.inter(
+                    color: AppColors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
           // ── Register Link ──────────────────────
           OutlineGlowButton(
             label: 'Tạo tài khoản mới',
@@ -296,7 +351,8 @@ class _LoginScreenState extends State<LoginScreen>
                         child: Container(
                           decoration: AppDeco.card(radius: 26),
                           clipBehavior: Clip.antiAlias,
-                          child: IntrinsicHeight(
+                          child: SizedBox(
+                            height: 700,
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -416,7 +472,7 @@ class _LoginScreenState extends State<LoginScreen>
                                 ),
                                 Expanded(
                                   flex: 5,
-                                  child: Padding(
+                                  child: SingleChildScrollView(
                                     padding: const EdgeInsets.all(40),
                                     child: formContent,
                                   ),

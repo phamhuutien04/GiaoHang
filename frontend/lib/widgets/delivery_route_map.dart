@@ -196,18 +196,31 @@ class _DeliveryRouteCardState extends State<DeliveryRouteCard> {
         // Keep browser routing available on older API deployments or when the backend's network is down.
       }
     }
-    final uri = Uri.https(
-      'router.project-osrm.org',
-      '/route/v1/driving/$startLon,$startLat;$endLon,$endLat',
-      {'overview': 'full', 'geometries': 'geojson', 'steps': 'true'},
-    );
-    final response = await http.get(uri, headers: const {
-      'Accept': 'application/json'
-    }).timeout(const Duration(seconds: 8));
-    if (response.statusCode != 200) {
-      throw const FormatException('Route unavailable');
+    final urls = [
+      Uri.https(
+        'router.project-osrm.org',
+        '/route/v1/driving/$startLon,$startLat;$endLon,$endLat',
+        {'overview': 'full', 'geometries': 'geojson', 'steps': 'true'},
+      ),
+      Uri.https(
+        'routing.openstreetmap.de',
+        '/routed-car/route/v1/driving/$startLon,$startLat;$endLon,$endLat',
+        {'overview': 'full', 'geometries': 'geojson', 'steps': 'true'},
+      ),
+    ];
+    for (final uri in urls) {
+      try {
+        final response = await http.get(uri, headers: const {
+          'Accept': 'application/json'
+        }).timeout(const Duration(seconds: 7));
+        if (response.statusCode == 200) {
+          final parsed = jsonDecode(response.body) as Map<String, dynamic>;
+          final routes = parsed['routes'] as List<dynamic>?;
+          if (routes != null && routes.isNotEmpty) return parsed;
+        }
+      } catch (_) {}
     }
-    return jsonDecode(response.body) as Map<String, dynamic>;
+    throw const FormatException('Route unavailable');
   }
 
   void _retryRoadRoute() {

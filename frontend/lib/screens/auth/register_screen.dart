@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/auth_service.dart';
+import '../../services/google_sign_in_helper.dart';
 import '../../services/location_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
@@ -487,11 +488,48 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               color: Colors.transparent,
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(14),
-                                onTap: _loading ? null : () {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Tính năng đang phát triển')),
-                                  );
-                                },
+                                onTap: _loading
+                                    ? null
+                                    : () async {
+                                        setState(() => _loading = true);
+                                        try {
+                                          final user = await signInWithGoogle(
+                                              context,
+                                              auth: _auth);
+                                          if (!mounted || user == null) return;
+                                          Navigator.of(context)
+                                              .pushAndRemoveUntil(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) =>
+                                                  DashboardScreen(user: user),
+                                            ),
+                                            (_) => false,
+                                          );
+                                        } on AuthException catch (e) {
+                                          if (mounted) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                  content: Text(e.message)),
+                                            );
+                                          }
+                                        } catch (_) {
+                                          if (mounted) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Đăng nhập Google thất bại. Vui lòng thử lại.',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        } finally {
+                                          if (mounted) {
+                                            setState(() => _loading = false);
+                                          }
+                                        }
+                                      },
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                                   child: Row(

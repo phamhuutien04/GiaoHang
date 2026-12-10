@@ -778,6 +778,80 @@ class AuthService {
     }
   }
 
+  Future<void> saveToken(String token) async {
+    _sessionTokenFallback = token;
+    try {
+      await _storage.write(key: 'access_token', value: token);
+    } catch (_) {}
+  }
+
+  Future<String> getGoogleAuthUrl({
+    String? redirectOrigin,
+    String mode = 'web',
+    String? session,
+  }) async {
+    final params = <String, String>{
+      'mode': mode,
+      if (redirectOrigin != null && redirectOrigin.isNotEmpty)
+        'redirect': redirectOrigin,
+      if (session != null && session.isNotEmpty) 'session': session,
+    };
+    final uri = Uri.parse('$apiBaseUrl/auth/google/url')
+        .replace(queryParameters: params);
+    http.Response response;
+    try {
+      response = await http
+          .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 12));
+    } catch (_) {
+      throw const AuthException(
+          'Không thể kết nối máy chủ để đăng nhập Google.');
+    }
+    final body = _decodeBody(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw AuthException(
+          (body['message'] as String?) ?? 'Không khởi tạo được đăng nhập Google.');
+    }
+    final url = body['authUrl']?.toString() ?? '';
+    if (url.isEmpty) {
+      throw const AuthException('Không nhận được đường dẫn đăng nhập Google.');
+    }
+    return url;
+  }
+
+  Future<Map<String, dynamic>> pollGoogleSession(String sessionId) async {
+    final uri = Uri.parse('$apiBaseUrl/auth/google/session/$sessionId');
+    final response = await http
+        .get(uri, headers: const {'Accept': 'application/json'})
+        .timeout(const Duration(seconds: 8));
+    final body = _decodeBody(response.body);
+    if (response.statusCode == 200) return body;
+    throw AuthException(
+        (body['message'] as String?) ?? 'Đăng nhập Google thất bại.');
+  }
+
+  Future<Map<String, dynamic>> googleLinkStatus() =>
+      _request('GET', '/auth/google/link-status');
+
+  Future<Map<String, dynamic>> unlinkGoogle() =>
+      _request('DELETE', '/auth/google/link');
+
+  Future<String> getGoogleLinkUrl({String? redirectOrigin, String? session}) async {
+    final params = <String, String>{
+      if (redirectOrigin != null && redirectOrigin.isNotEmpty)
+        'redirect': redirectOrigin,
+      if (session != null && session.isNotEmpty) 'session': session,
+    };
+    final path = Uri(path: '/auth/google/link-url', queryParameters: params)
+        .toString();
+    final body = await _request('GET', path);
+    final url = body['authUrl']?.toString() ?? '';
+    if (url.isEmpty) {
+      throw const AuthException('Không nhận được đường dẫn liên kết Google.');
+    }
+    return url;
+  }
+
   Future<String?> readToken() async {
     try {
       return await _storage.read(key: 'access_token') ?? _sessionTokenFallback;

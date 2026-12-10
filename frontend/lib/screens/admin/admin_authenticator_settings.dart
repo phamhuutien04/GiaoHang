@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/auth_service.dart';
+import '../../widgets/google_link_card.dart';
 import 'admin_change_password_dialog.dart';
 
 class AdminAuthenticatorSettings extends StatefulWidget {
@@ -241,6 +242,7 @@ class _AdminAuthenticatorSettingsState
                       width: cardWidth, child: _settingsCard(authenticator)),
                   SizedBox(
                       width: cardWidth, child: _passwordCard(context, enabled)),
+                  SizedBox(width: cardWidth, child: const GoogleLinkCard()),
                 ],
               );
             },

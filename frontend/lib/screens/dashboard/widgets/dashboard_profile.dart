@@ -184,6 +184,8 @@ class _ProfileView extends StatelessWidget {
                           secondaryPanel,
                         ]);
                   }),
+                  const SizedBox(height: 14),
+                  const GoogleLinkCard(),
                   const SizedBox(height: 18),
                   OutlinedButton.icon(
                     onPressed: onLogout,

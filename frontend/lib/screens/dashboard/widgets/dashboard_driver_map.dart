@@ -25,6 +25,8 @@ class _DriverMapViewState extends State<_DriverMapView> {
   ({double latitude, double longitude})? _position;
   ({double latitude, double longitude})? _simPosition;
   List<MapCoordinates> _routePoints = const [];
+  String? _routeKey;
+  bool _loadingSimRoute = false;
   Timer? _simTimer;
   Timer? _liveGpsTimer;
   double _simProgress = 0;
@@ -140,6 +142,7 @@ class _DriverMapViewState extends State<_DriverMapView> {
       _simPosition = null;
       _simProgress = 0;
       _routePoints = const [];
+      _routeKey = null;
     }
   }
 
@@ -176,15 +179,73 @@ class _DriverMapViewState extends State<_DriverMapView> {
     return path.last;
   }
 
-  void _toggleSimulation(MapCoordinates start, MapCoordinates end) {
+  Future<List<MapCoordinates>> _fetchRoadRoutePoints(
+      MapCoordinates start, MapCoordinates end) async {
+    try {
+      final json = await _auth.driverRoadRoute(
+        startLatitude: start.latitude,
+        startLongitude: start.longitude,
+        endLatitude: end.latitude,
+        endLongitude: end.longitude,
+      );
+      final routes = json['routes'] as List<dynamic>?;
+      if (routes != null && routes.isNotEmpty) {
+        final route = routes.first as Map<String, dynamic>;
+        final coords =
+            (route['geometry'] as Map<String, dynamic>)['coordinates']
+                as List<dynamic>;
+        if (coords.length >= 2) {
+          return coords.map((raw) {
+            final pair = raw as List<dynamic>;
+            return (
+              latitude: (pair[1] as num).toDouble(),
+              longitude: (pair[0] as num).toDouble(),
+            );
+          }).toList(growable: false);
+        }
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<void> _toggleSimulation(
+    MapCoordinates start,
+    MapCoordinates end,
+    String legKey,
+  ) async {
     if (_isSimulating) {
       setState(() => _stopSimulation());
       return;
     }
+    if (_loadingSimRoute) return;
     _stopLiveNavigation();
-    final path = _routePoints.length >= 2
-        ? List<MapCoordinates>.from(_routePoints)
-        : <MapCoordinates>[start, end];
+
+    List<MapCoordinates> path =
+        (_routeKey == legKey && _routePoints.length >= 2)
+            ? List<MapCoordinates>.from(_routePoints)
+            : const [];
+
+    if (path.length < 2) {
+      setState(() => _loadingSimRoute = true);
+      final fetched = await _fetchRoadRoutePoints(start, end);
+      if (!mounted) return;
+      setState(() => _loadingSimRoute = false);
+      if (fetched.length >= 2) {
+        _routePoints = fetched;
+        _routeKey = legKey;
+        path = List<MapCoordinates>.from(fetched);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Chưa tải được tuyến đường thực tế để giả lập. Vui lòng thử lại sau vài giây.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
     if (_simProgress >= 1.0) {
       _simProgress = 0;
     }
@@ -1071,6 +1132,7 @@ class _DriverMapViewState extends State<_DriverMapView> {
                           geofenceSatisfied: within500m,
                           onRouteLoaded: (pts) {
                             _routePoints = pts;
+                            _routeKey = '$id|$endpoint|$currentStatus';
                           },
                         ),
                       ),
@@ -1362,23 +1424,39 @@ class _DriverMapViewState extends State<_DriverMapView> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: OutlinedButton.icon(
-                                      onPressed: () =>
-                                          _toggleSimulation(simStart, destPoint),
+                                      onPressed: _loadingSimRoute
+                                          ? null
+                                          : () => _toggleSimulation(
+                                                simStart,
+                                                destPoint,
+                                                '$id|$endpoint|$currentStatus',
+                                              ),
                                       style: OutlinedButton.styleFrom(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 10, vertical: 10),
                                       ),
-                                      icon: Icon(
-                                        _isSimulating
-                                            ? Icons.pause_rounded
-                                            : Icons.play_arrow_rounded,
-                                        size: 18,
-                                        color: AppColors.gold,
-                                      ),
+                                      icon: _loadingSimRoute
+                                          ? const SizedBox(
+                                              width: 14,
+                                              height: 14,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: AppColors.gold,
+                                              ),
+                                            )
+                                          : Icon(
+                                              _isSimulating
+                                                  ? Icons.pause_rounded
+                                                  : Icons.play_arrow_rounded,
+                                              size: 18,
+                                              color: AppColors.gold,
+                                            ),
                                       label: Text(
-                                        _isSimulating
-                                            ? 'Tạm dừng'
-                                            : 'Giả lập di chuyển',
+                                        _loadingSimRoute
+                                            ? 'Đang tìm đường...'
+                                            : (_isSimulating
+                                                ? 'Tạm dừng'
+                                                : 'Giả lập di chuyển'),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.inter(

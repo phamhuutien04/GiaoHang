@@ -103,19 +103,29 @@ router.post('/route', requireAuth, async (req, res) => {
   if (!valid(start) || !valid(end)) {
     return res.status(400).json({ message: 'Tọa độ tuyến đường không hợp lệ.' });
   }
-  const base = (process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/$/, '');
   const coordinates = `${start.longitude},${start.latitude};${end.longitude},${end.latitude}`;
-  try {
-    const url = new URL(`${base}/route/v1/driving/${coordinates}`);
-    url.search = new URLSearchParams({ overview: 'full', geometries: 'geojson', steps: 'true' }).toString();
-    const result = await fetchJson(url);
-    if (result.code !== 'Ok' || !Array.isArray(result.routes?.[0]?.geometry?.coordinates)) {
-      return res.status(422).json({ message: 'Không tìm thấy tuyến đường giữa hai điểm.' });
+  const providers = [
+    `${(process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/$/, '')}/route/v1/driving/${coordinates}`,
+    `https://routing.openstreetmap.de/routed-car/route/v1/driving/${coordinates}`,
+    `https://routing.openstreetmap.de/routed-bike/route/v1/driving/${coordinates}`,
+  ];
+  const query = new URLSearchParams({ overview: 'full', geometries: 'geojson', steps: 'true' }).toString();
+  for (const endpoint of providers) {
+    try {
+      const response = await fetch(`${endpoint}?${query}`, {
+        headers: { Accept: 'application/json', 'User-Agent': 'ShipMatchAI/1.0' },
+        signal: AbortSignal.timeout(6500),
+      });
+      if (!response.ok) continue;
+      const result = await response.json();
+      if (result.code === 'Ok' && Array.isArray(result.routes?.[0]?.geometry?.coordinates) && result.routes[0].geometry.coordinates.length >= 2) {
+        return res.json(result);
+      }
+    } catch {
+      // Try next routing server
     }
-    return res.json(result);
-  } catch {
-    return res.status(503).json({ message: 'Máy chủ định tuyến chưa phản hồi.' });
   }
+  return res.status(503).json({ message: 'Máy chủ định tuyến chưa phản hồi. Vui lòng thử lại.' });
 });
 
 const fold = value => String(value ?? '').normalize('NFD')
